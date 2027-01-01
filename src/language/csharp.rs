@@ -1,8 +1,9 @@
-use std::path::Path;
+mod lexer;
+mod literals;
+mod scanner;
 
-use tree_sitter::{Language, Node};
-
-use super::{Definition, LanguageAdapter, TreeAdapter};
+use super::LanguageAdapter;
+pub(super) use scanner::scan;
 
 pub(super) struct CSharpAdapter;
 
@@ -17,31 +18,6 @@ impl LanguageAdapter for CSharpAdapter {
 
     fn extensions(&self) -> &'static [&'static str] {
         &["cs"]
-    }
-}
-
-impl TreeAdapter for CSharpAdapter {
-    fn grammar(&self, _path: Option<&Path>) -> Language {
-        tree_sitter_c_sharp::LANGUAGE.into()
-    }
-
-    fn definition<'tree>(&self, node: Node<'tree>) -> Option<Definition<'tree>> {
-        let kind = match node.kind() {
-            "namespace_declaration" | "file_scoped_namespace_declaration" => "namespace",
-            "class_declaration" | "record_declaration" | "struct_declaration" => "class",
-            "interface_declaration" => "interface",
-            "enum_declaration" => "enum",
-            "delegate_declaration" => "delegate",
-            "method_declaration" => "method",
-            "constructor_declaration" => "constructor",
-            "property_declaration" => "property",
-            _ => return None,
-        };
-        Definition::named(node, kind)
-    }
-
-    fn applies_to_following_siblings(&self, node: Node<'_>) -> bool {
-        node.kind() == "file_scoped_namespace_declaration"
     }
 }
 

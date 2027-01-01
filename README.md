@@ -1,8 +1,9 @@
 # cfind
 
 `cfind` is a local, Git-aware symbol indexer. It parses tracked Rust,
-JavaScript, TypeScript, and C# files with Tree-sitter and returns both local
-locations and compact branch-based GitHub or GitLab links.
+JavaScript, and TypeScript files with Tree-sitter, and C# files with a scanner
+of its own that only looks for declarations. It returns both local locations and
+compact branch-based GitHub or GitLab links.
 
 Only files tracked by Git and present in the worktree are indexed. Ignored dependencies, build
 outputs, and other untracked files are excluded automatically. When looking for
@@ -10,12 +11,12 @@ repositories, `node_modules`, `obj`, `bin`, and `target` directories inside a
 repository are not descended into, so a repository vendored below one of them is
 not indexed separately.
 
-A file whose syntax tree would be disproportionately expensive, such as generated
-sources with inline byte arrays of millions of literals, is skipped after a fixed
-number of parse steps and reported on stderr. The budget counts parse steps
-rather than time, so the same sources are indexed on every machine. An unchanged
-file is carried over from the previous index and not reported again, and identical
-files are reported only once.
+A Rust, JavaScript, or TypeScript file whose syntax tree would be
+disproportionately expensive, such as generated sources with inline byte arrays
+of millions of literals, is skipped after a fixed number of parse steps and
+reported on stderr. The budget counts parse steps rather than time, so the same
+sources are indexed on every machine. An unchanged file is carried over from the
+previous index and not reported again, and identical files are reported only once.
 
 Sources are read as UTF-8, or as UTF-16 if they start with a byte order mark.
 

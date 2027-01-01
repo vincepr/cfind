@@ -135,7 +135,7 @@ pub fn outline<'s>(
         SupportedLanguage::Rust => parse(source, &RUST, path),
         SupportedLanguage::JavaScript => parse(source, &JAVASCRIPT, path),
         SupportedLanguage::TypeScript => parse(source, &TYPESCRIPT, path),
-        SupportedLanguage::CSharp => parse(source, &CSHARP, path),
+        SupportedLanguage::CSharp => Ok(csharp::scan(source)),
     }
 }
 
@@ -307,7 +307,10 @@ fn declare<'s>(
 /// Full name of the namespace `name` declared inside of `parent`.
 fn qualify_namespace<'s>(parent: Option<&str>, name: &'s str) -> Cow<'s, str> {
     match parent {
-        Some(parent) if !is_within(name, parent) => Cow::Owned(format!("{parent}.{name}")),
+        // The limit only matters in hostile files, for which names would grow without bound.
+        Some(parent) if parent.len() < 1024 && !is_within(name, parent) => {
+            Cow::Owned(format!("{parent}.{name}"))
+        }
         _ => Cow::Borrowed(name),
     }
 }
@@ -324,48 +327,46 @@ mod tests {
     #[test]
     fn token_dense_files_are_skipped_instead_of_exhausting_memory() {
         let elements = (0..800_000)
-            .map(|value| (value % 256).to_string())
+            .map(|value| format!("({})", value % 256))
             .collect::<Vec<_>>()
             .join(", ");
-        let dense = format!("class ImageData {{ public static byte[] Bytes = [{elements}]; }}");
+        let dense = format!("class ImageData {{ static values = [{elements}]; }}");
 
-        let symbols = parse_source(dense.as_bytes(), SupportedLanguage::CSharp).unwrap();
+        let symbols = parse_source(dense.as_bytes(), SupportedLanguage::JavaScript).unwrap();
 
         assert!(symbols.is_empty());
     }
 
     #[test]
     fn files_within_the_parse_budget_still_yield_symbols() {
-        let source = b"class Small { public static byte[] Bytes = [1, 2, 3]; }";
+        let source = b"class Small { static values = [(1), (2), (3)]; }";
 
-        let symbols = parse_source(source, SupportedLanguage::CSharp).unwrap();
+        let symbols = parse_source(source, SupportedLanguage::JavaScript).unwrap();
 
         assert!(symbols.iter().any(|symbol| symbol.name == "Small"));
     }
 
     #[test]
     fn a_skipped_file_does_not_affect_the_next_one() {
-        let dense = format!(
-            "class Dense {{ byte[] Bytes = [{}]; }}",
-            "1, ".repeat(800_000)
-        );
-        let _ = parse_source(dense.as_bytes(), SupportedLanguage::CSharp).unwrap();
+        let dense = format!("class Dense {{ values = [{}]; }}", "(1), ".repeat(800_000));
+        let skipped = parse_source(dense.as_bytes(), SupportedLanguage::JavaScript).unwrap();
+        assert!(skipped.is_empty());
 
-        let symbols = parse_source(b"class Next { void Run() {} }", SupportedLanguage::CSharp);
+        let symbols = parse_source(b"class Next { run() {} }", SupportedLanguage::JavaScript);
 
         let names = symbols.unwrap().into_iter().map(|symbol| symbol.name);
-        assert_eq!(names.collect::<Vec<_>>(), ["Next", "Run"]);
+        assert_eq!(names.collect::<Vec<_>>(), ["Next", "run"]);
     }
 
     #[test]
     fn deeply_nested_sources_do_not_exhaust_the_stack() {
         let nested = format!(
-            "class Deep {{ object Value = {}1{}; }} class After {{}}",
+            "class Deep {{ value = {}1{}; }} class After {{}}",
             "(".repeat(20_000),
             ")".repeat(20_000)
         );
 
-        let symbols = parse_source(nested.as_bytes(), SupportedLanguage::CSharp).unwrap();
+        let symbols = parse_source(nested.as_bytes(), SupportedLanguage::JavaScript).unwrap();
 
         assert!(symbols.iter().any(|symbol| symbol.name == "After"));
     }
