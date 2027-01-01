@@ -7,6 +7,7 @@ pub mod scan;
 pub mod search;
 mod sha1;
 mod stamp;
+mod waiting;
 
 use std::path::PathBuf;
 

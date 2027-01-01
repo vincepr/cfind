@@ -24,6 +24,7 @@ These rules apply to all contributors and coding agents working in this reposito
   reference that tests compare them with. Normal indexing and searching must not make network calls
   or require remote authentication.
 - `src/directories.rs` owns the parallel search for repositories.
+- `src/waiting.rs` owns work that waits for the disk on more threads than there are cores.
 - `src/scan.rs` owns listing and identifying source files, `src/stamp.rs` the rules for trusting
   file metadata.
 - `src/index.rs` owns building, updating, and replacing the index and decides when it is stale.

@@ -24,7 +24,7 @@ use builder::file_digest;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::{self, OpenOptions},
-    io::ErrorKind,
+    io::{self, ErrorKind},
     path::{Path, PathBuf},
     sync::{
         Mutex, PoisonError,
@@ -40,11 +40,16 @@ use crate::{
     config::Config,
     git::Repository,
     language,
-    scan::{Scan, ScannedRepository, SourceFile, scan},
+    scan::{ContentId, Scan, ScannedRepository, SourceFile, scan},
+    waiting::{read_ahead, with_more_threads},
 };
 
 /// Size in bytes from which on only a few files are parsed at a time.
 const LARGE_FILE: u32 = 1 << 20;
+
+/// Limits of a group of files that is read at once.
+const GROUP_BYTES: u32 = 256 << 10;
+const GROUP_FILES: usize = 64;
 
 #[derive(Debug, Default)]
 pub struct IndexStats {
@@ -99,7 +104,7 @@ pub fn rebuild_from_scratch(config: &Config) -> Result<IndexStats> {
 fn build(config: &Config, previous: Option<Index>) -> Result<IndexStats> {
     let started = Instant::now();
     let languages = config.languages.iter().copied().collect::<Vec<_>>();
-    let scan = scan(&config.root, &languages)?;
+    let scan = with_more_threads(|| scan(&config.root, &languages))?;
     let metadata = IndexMetadata {
         root: config.root.to_string_lossy().into_owned(),
         languages: configured_languages(config),
@@ -210,13 +215,14 @@ fn index_files(
         let ScannedRepository { repository, files } = &scan.repositories[repository as usize];
         files.get(number as usize).map(|file| (repository, file))
     };
+    let read = |entry| source(entry).map(|(repository, file)| scan.read(repository, &file));
     // Returns what the parsed contents were, or `None` if the file is gone.
-    let parse = |entry| {
-        let Some((repository, file)) = source(entry) else {
+    let parse = |entry, read: Option<io::Result<(Vec<u8>, ContentId)>>| {
+        let (Some((repository, file)), Some(read)) = (source(entry), read) else {
             return Ok(None);
         };
         let add = || {
-            let (source, content) = match scan.read(repository, &file) {
+            let (source, content) = match read {
                 Ok(read) => read,
                 // Deleted since the scan.
                 Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
@@ -235,8 +241,8 @@ fn index_files(
         add().with_context(|| format!("could not index repository {}", repository.root.display()))
     };
     let copies = Copies::find(&builder, source);
-    let index = |entry| -> Result<()> {
-        let parsed = parse(entry)?;
+    let index = |entry, read_entry| -> Result<()> {
+        let parsed = parse(entry, read_entry)?;
         for &copy in copies.of(entry) {
             let is_same = source(copy).is_some_and(|(repository, file)| {
                 parsed == Some(file.content) && scan.is_unchanged(repository, &file)
@@ -244,13 +250,14 @@ fn index_files(
             if is_same {
                 builder.add_copy(copy, entry);
             } else {
-                parse(copy)?;
+                parse(copy, read(copy))?;
             }
         }
         Ok(())
     };
     // Generated files can be huge, and several of the largest at a time could take more memory than
-    // everything else. So one thread reads them from the largest down, and one from the smallest up.
+    // everything else. So one thread starts with them from the largest down, and one from the
+    // smallest up.
     let size = |entry| source(entry).map_or(0, |(_, file)| file.content.size);
     let originals = || builder.missing().filter(|entry| !copies.contains(*entry));
     let mut large_files = originals()
@@ -265,28 +272,45 @@ fn index_files(
             let Some(entry) = entry else {
                 return Ok(());
             };
-            index(entry)?;
+            index(entry, read(entry))?;
         }
     };
-    let (large, small) = rayon::join(
-        || {
-            let (largest, smallest) = rayon::join(
-                || index_large(VecDeque::pop_back),
-                || index_large(VecDeque::pop_front),
-            );
-            largest.and(smallest)
+    let small_files = originals()
+        .filter(|entry| size(*entry) < LARGE_FILE)
+        .collect::<Vec<_>>();
+    read_ahead(
+        &groups_to_read(&small_files, size),
+        |thread| match thread {
+            0 => index_large(VecDeque::pop_back),
+            1 => index_large(VecDeque::pop_front),
+            _ => Ok(()),
         },
-        || {
-            let small_files = originals().filter(|entry| size(*entry) < LARGE_FILE);
-            small_files.try_for_each(index)
-        },
-    );
-    large.and(small)?;
+        read,
+        index,
+    )?;
     let index = builder.complete()?;
     // Writing the index needs the memory.
     drop(scan);
     let symbols = index.write(path, metadata)?;
     Ok((symbols, parsed_files.into_inner()))
+}
+
+/// Splits files into groups that are read and parsed together. A file ends its group if that got
+/// large, so that what is read ahead takes little memory.
+fn groups_to_read(files: &[usize], size: impl Fn(usize) -> u32) -> Vec<&[usize]> {
+    let mut read = 0;
+    let mut count = 0;
+    files
+        .split_inclusive(|file| {
+            read += size(*file);
+            count += 1;
+            let is_full = read >= GROUP_BYTES || count == GROUP_FILES;
+            if is_full {
+                (read, count) = (0, 0);
+            }
+            is_full
+        })
+        .collect()
 }
 
 /// Files to index that have the same contents as another one, such as vendored libraries.
