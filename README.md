@@ -16,6 +16,10 @@ number of parse steps and reported on stderr. The budget counts parse steps
 rather than time, so the same sources are indexed on every machine. An unchanged
 file is carried over from the previous index and not reported again.
 
+Minified JavaScript and TypeScript is not indexed: files with `.min.` in their name, and files that
+consist of lines too long to be written by hand. Repositories often contain such libraries, and
+their shortened names are of no use in a search.
+
 ## Install
 
 ```bash

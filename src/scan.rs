@@ -23,6 +23,7 @@ use crate::{
         native::{Environment, Location},
         subprocess,
     },
+    language::has_minified_name,
     sha1,
     stamp::{self, ScanStart},
 };
@@ -403,7 +404,7 @@ impl Lister<'_> {
         let Some(language) = SupportedLanguage::from_path(Path::new(path)) else {
             return Some(());
         };
-        if self.languages.contains(&language) {
+        if self.languages.contains(&language) && !has_minified_name(path, language) {
             candidates.paths.push_str(path);
             candidates.files.push(Candidate {
                 path_end: u32::try_from(candidates.paths.len()).ok()?,

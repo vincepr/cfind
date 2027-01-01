@@ -1361,7 +1361,11 @@ fn deeply_nested_expression(operand: &str) -> String {
 
 fn deeply_nested_script() -> String {
     let expression = deeply_nested_expression("\"a\"");
-    format!("function DeepBefore() {{ const s = {expression}; }}\nfunction DeepAfter() {{ }}\n")
+    // Without usual lines, this would be left out as minified.
+    let usual_lines = "run();\n".repeat(100);
+    format!(
+        "function DeepBefore() {{ const s = {expression}; }}\nfunction DeepAfter() {{ }}\n{usual_lines}"
+    )
 }
 
 /// Expects `source` to declare `DeepBefore` on line 1, holding the nested

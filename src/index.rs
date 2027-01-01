@@ -39,7 +39,7 @@ use rayon::prelude::*;
 use crate::{
     config::Config,
     git::Repository,
-    language,
+    language::{self, Outline},
     scan::{ContentId, Scan, ScannedRepository, SourceFile, scan},
     waiting::{read_ahead, with_more_threads},
 };
@@ -233,7 +233,11 @@ fn index_files(
             parsed_files.fetch_add(1, Ordering::Relaxed);
             let path = repository.root.join(file.path);
             let source = language::decode(&source);
-            let outline = language::outline(&source, file.language, Some(&path))?;
+            let outline = if language::is_minified(&source, file.language) {
+                Outline::default()
+            } else {
+                language::outline(&source, file.language, Some(&path))?
+            };
             let separator = language::qualification_separator(file.language);
             builder.add_outline(entry, content.stamp(), &outline, separator)?;
             Ok(Some(content))

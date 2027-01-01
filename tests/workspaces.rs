@@ -234,6 +234,21 @@ fn identical_files_are_parsed_once() {
 }
 
 #[test]
+fn minified_files_are_left_out_and_do_not_make_the_index_stale() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    create_repository(root, "web/app.js", "function readable() {}");
+    create_repository(root, "named/lib.min.js", "function named() {}");
+    let minified = "function minified(a){return a}".repeat(400);
+    create_repository(root, "bundled/lib.js", &minified);
+    let config = config(root, SupportedLanguage::JavaScript);
+
+    let stats = rebuild(&config).unwrap();
+    assert_eq!((stats.tracked_source_files, stats.symbols), (2, 1));
+    assert_eq!(rebuild(&config).unwrap().parsed_files, 0);
+}
+
+#[test]
 fn repositories_without_sources_do_not_mix_up_the_others() {
     let temporary = TempDir::new().unwrap();
     let workspace = temporary.path().join("workspace");

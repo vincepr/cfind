@@ -1,5 +1,6 @@
 mod csharp;
 mod javascript;
+mod minified;
 mod outline;
 mod rust;
 mod typescript;
@@ -15,6 +16,7 @@ use anyhow::{Context, Result};
 use tree_sitter::{Language, Node, ParseOptions, ParseState, Parser, Point, Tree};
 
 use crate::{Symbol, config::SupportedLanguage};
+pub use minified::{has_minified_name, is_minified};
 pub use outline::{Declaration, Outline, decode};
 
 /// Parse steps one file may spend before it is skipped. Token-dense generated
