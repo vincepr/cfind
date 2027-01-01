@@ -34,6 +34,8 @@ These rules apply to all contributors and coding agents working in this reposito
   matches, `files.rs` ranks files, and `score.rs` scores names. `oracle.rs` keeps the plain original
   ranking for tests.
 - `src/language/mod.rs` owns shared Tree-sitter parsing and traversal.
+- `src/language/csharp/skeleton.rs` shortens C# before Tree-sitter reads it. It must give up on
+  anything unusual, so that Tree-sitter reads the whole file.
 - `src/language/outline.rs` owns what parsing a file returns, and `minified.rs` which files are not
   worth it. Index and search see nothing of how a language is parsed.
 - Each supported language owns its grammar metadata and symbol rules in

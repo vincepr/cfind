@@ -1,11 +1,10 @@
-//! The result of scanning one file: declarations that borrow from the source.
+//! The result of scanning one file.
 
 use std::borrow::Cow;
 
 use crate::Symbol;
 
-/// One declaration. Everything except a nested namespace's name is borrowed, so
-/// scanning a file allocates nothing per declaration beyond the list itself.
+/// One declaration. Its name is borrowed from the source where possible.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Declaration<'s> {
     /// Short name; the full dotted name for a namespace.
@@ -36,6 +35,17 @@ impl<'s> Outline<'s> {
         let index = self.declarations.len() as u32;
         self.declarations.push(declaration);
         index
+    }
+
+    /// Copies the names, for an outline that has to outlive the text it was read from.
+    pub(super) fn into_owned(self) -> Outline<'static> {
+        let own = |declaration: Declaration<'s>| Declaration {
+            name: Cow::Owned(declaration.name.into_owned()),
+            ..declaration
+        };
+        Outline {
+            declarations: self.declarations.into_iter().map(own).collect(),
+        }
     }
 
     pub fn namespace(&self, declaration: &Declaration<'s>) -> Option<&str> {

@@ -24,6 +24,12 @@ that consist of dense lines too long to be written by hand. Repositories often c
 libraries, and their shortened names are of no use in a search. Bundles with 20 or more lines of
 usual length are kept, so that no readable code is lost.
 
+C# sources are shortened before Tree-sitter reads them: method bodies, initializers, parameters,
+attributes, fields, and comments cannot hold anything that is indexed. Files with unusual syntax are
+parsed as a whole. Where Tree-sitter stumbles over the whole file, which happens with valid code
+too, the result differs: other declarations, parents, and line ranges, usually more accurate ones.
+An `#if` without `#else` inside of a body is ignored with everything in it.
+
 ## Install
 
 ```bash
