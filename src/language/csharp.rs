@@ -2,7 +2,7 @@ use std::path::Path;
 
 use tree_sitter::{Language, Node};
 
-use super::{Definition, LanguageAdapter};
+use super::{Definition, LanguageAdapter, TreeAdapter};
 
 pub(super) struct CSharpAdapter;
 
@@ -18,7 +18,9 @@ impl LanguageAdapter for CSharpAdapter {
     fn extensions(&self) -> &'static [&'static str] {
         &["cs"]
     }
+}
 
+impl TreeAdapter for CSharpAdapter {
     fn grammar(&self, _path: Option<&Path>) -> Language {
         tree_sitter_c_sharp::LANGUAGE.into()
     }

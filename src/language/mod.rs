@@ -46,12 +46,16 @@ pub(super) trait LanguageAdapter {
     fn name(&self) -> &'static str;
     fn aliases(&self) -> &'static [&'static str];
     fn extensions(&self) -> &'static [&'static str];
-    fn grammar(&self, path: Option<&Path>) -> Language;
-    fn definition<'tree>(&self, node: Node<'tree>) -> Option<Definition<'tree>>;
 
     fn qualification_separator(&self) -> &'static str {
         "."
     }
+}
+
+/// A language that is parsed with Tree-sitter.
+pub(super) trait TreeAdapter: LanguageAdapter {
+    fn grammar(&self, path: Option<&Path>) -> Language;
+    fn definition<'tree>(&self, node: Node<'tree>) -> Option<Definition<'tree>>;
 
     /// Whether the definition at `node` encloses the siblings after it instead of its children,
     /// like `namespace Acme;` in C#.
@@ -127,7 +131,19 @@ pub fn outline<'s>(
     language: SupportedLanguage,
     path: Option<&Path>,
 ) -> Result<Outline<'s>> {
-    let adapter = adapter(language);
+    match language {
+        SupportedLanguage::Rust => parse(source, &RUST, path),
+        SupportedLanguage::JavaScript => parse(source, &JAVASCRIPT, path),
+        SupportedLanguage::TypeScript => parse(source, &TYPESCRIPT, path),
+        SupportedLanguage::CSharp => parse(source, &CSHARP, path),
+    }
+}
+
+fn parse<'s>(
+    source: &'s str,
+    adapter: &dyn TreeAdapter,
+    path: Option<&Path>,
+) -> Result<Outline<'s>> {
     let tree = PARSERS
         .with_borrow_mut(|parsers| {
             let parser = parser_for(parsers, adapter.grammar(path))?;
@@ -204,7 +220,7 @@ struct Siblings {
 
 /// Walks the tree in source order. Scopes are kept on the heap because expressions can nest as
 /// deep as the source is long, which would overflow a thread's stack.
-fn collect<'s>(tree: &Tree, source: &'s str, adapter: &dyn LanguageAdapter) -> Outline<'s> {
+fn collect<'s>(tree: &Tree, source: &'s str, adapter: &dyn TreeAdapter) -> Outline<'s> {
     let mut outline = Outline::default();
     let mut ancestors = Vec::new();
     let mut siblings = Siblings::default();

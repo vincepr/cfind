@@ -2,7 +2,7 @@ use std::path::Path;
 
 use tree_sitter::{Language, Node};
 
-use super::{Definition, LanguageAdapter};
+use super::{Definition, LanguageAdapter, TreeAdapter};
 
 pub(super) struct JavaScriptAdapter;
 
@@ -18,7 +18,9 @@ impl LanguageAdapter for JavaScriptAdapter {
     fn extensions(&self) -> &'static [&'static str] {
         &["js", "jsx", "mjs", "cjs"]
     }
+}
 
+impl TreeAdapter for JavaScriptAdapter {
     fn grammar(&self, _path: Option<&Path>) -> Language {
         tree_sitter_javascript::LANGUAGE.into()
     }

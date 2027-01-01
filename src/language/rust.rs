@@ -2,7 +2,7 @@ use std::path::Path;
 
 use tree_sitter::{Language, Node};
 
-use super::{Definition, LanguageAdapter};
+use super::{Definition, LanguageAdapter, TreeAdapter};
 
 pub(super) struct RustAdapter;
 
@@ -19,6 +19,12 @@ impl LanguageAdapter for RustAdapter {
         &["rs"]
     }
 
+    fn qualification_separator(&self) -> &'static str {
+        "::"
+    }
+}
+
+impl TreeAdapter for RustAdapter {
     fn grammar(&self, _path: Option<&Path>) -> Language {
         tree_sitter_rust::LANGUAGE.into()
     }
@@ -36,10 +42,6 @@ impl LanguageAdapter for RustAdapter {
             _ => return None,
         };
         Definition::named(node, kind)
-    }
-
-    fn qualification_separator(&self) -> &'static str {
-        "::"
     }
 }
 

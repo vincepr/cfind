@@ -2,7 +2,7 @@ use std::path::Path;
 
 use tree_sitter::{Language, Node};
 
-use super::{Definition, LanguageAdapter};
+use super::{Definition, LanguageAdapter, TreeAdapter};
 
 pub(super) struct TypeScriptAdapter;
 
@@ -18,7 +18,9 @@ impl LanguageAdapter for TypeScriptAdapter {
     fn extensions(&self) -> &'static [&'static str] {
         &["ts", "tsx", "mts", "cts"]
     }
+}
 
+impl TreeAdapter for TypeScriptAdapter {
     fn grammar(&self, path: Option<&Path>) -> Language {
         if path.is_some_and(|path| path.extension().is_some_and(|extension| extension == "tsx")) {
             tree_sitter_typescript::LANGUAGE_TSX.into()
