@@ -35,7 +35,7 @@ impl Chunk {
     }
 }
 
-/// Chunks in the order of `Section::ALL`.
+/// Chunks in the order of `Section`.
 pub(super) type Sections = [Vec<Chunk>; 6];
 
 /// Writes preamble, header, and chunks. Chunk offsets follow from their order.

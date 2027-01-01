@@ -305,6 +305,11 @@ fn create_repository(root: &Path, relative_path: &str, source: &str) {
 
 fn run_git(directory: &Path, arguments: &[&str]) {
     let output = Command::new("git")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .arg("-C")
         .arg(directory)
         .args(arguments)

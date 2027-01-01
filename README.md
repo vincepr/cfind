@@ -20,8 +20,9 @@ files are reported only once.
 Sources are read as UTF-8, or as UTF-16 if they start with a byte order mark.
 
 Minified JavaScript and TypeScript is not indexed: files with names like `jquery.min.js`, and files
-that consist of dense lines too long to be written by hand. Repositories often contain such libraries, and
-their shortened names are of no use in a search.
+that consist of dense lines too long to be written by hand. Repositories often contain such
+libraries, and their shortened names are of no use in a search. Bundles with 20 or more lines of
+usual length are kept, so that no readable code is lost.
 
 ## Install
 
@@ -161,7 +162,8 @@ and identical files only once.
 After many changes, the index is built from scratch again to keep it compact.
 Each index records its canonical root, normalized language set, format version,
 and creation time. A configuration or version mismatch, or a damaged file,
-automatically triggers a rebuild before searching.
+automatically triggers a rebuild before searching. A file at `CFIND_INDEX` that
+does not look like an index at all is reported and never overwritten.
 
 Search ranking uses explicit match tiers: exact name, prefix, word-boundary
 substring, ordinary substring, ordered subsequence, and a typo match using

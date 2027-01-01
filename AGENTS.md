@@ -31,7 +31,8 @@ These rules apply to all contributors and coding agents working in this reposito
   `src/index/` owns cfind's own file format: `format.rs` its encoding, `reader.rs` reading, and the
   other modules writing. Everything read from an index file is untrusted: damage must give an error.
 - `src/search.rs` owns options, collapsing, and results; `src/search/engine.rs` finds and ranks
-  matches, `files.rs` ranks files, and `score.rs` scores names. `oracle.rs` keeps the plain original ranking for tests.
+  matches, `files.rs` ranks files, and `score.rs` scores names. `oracle.rs` keeps the plain original
+  ranking for tests.
 - `src/language/mod.rs` owns shared Tree-sitter parsing and traversal.
 - `src/language/outline.rs` owns what parsing a file returns, and `minified.rs` which files are not
   worth it. Index and search see nothing of how a language is parsed.

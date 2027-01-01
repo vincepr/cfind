@@ -329,7 +329,7 @@ fn a_file_that_is_no_index_is_not_replaced() {
     run_git(&workspace, &["add", "lib.rs"]);
     let index_path = temporary.path().join("notes.txt");
 
-    for argument in ["Kept", "--index"] {
+    for argument in ["Kept", "--index", "--status"] {
         fs::write(&index_path, "my notes").unwrap();
         let output = cfind_command(&workspace, &index_path)
             .arg(argument)
@@ -338,6 +338,7 @@ fn a_file_that_is_no_index_is_not_replaced() {
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("is not a cfind index"), "{stderr}");
+        assert!(!stderr.contains("rebuilding"), "{stderr}");
         assert_eq!(fs::read(&index_path).unwrap(), b"my notes");
     }
 
@@ -1447,6 +1448,11 @@ fn cfind_command(workspace: &Path, index_path: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_cfind"));
     command
         .current_dir(workspace)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .env("CFIND_ROOT", workspace)
         .env("CFIND_INDEX", index_path)
         .env_remove("CFIND_STALE_AFTER_HOURS");
@@ -1464,6 +1470,11 @@ fn set_index_creation_age(index_path: &Path, age_seconds: u64) {
 
 fn run_git(directory: &Path, arguments: &[&str]) {
     let output = Command::new("git")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .arg("-C")
         .arg(directory)
         .args(arguments)

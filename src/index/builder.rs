@@ -188,8 +188,7 @@ impl<'p> IndexBuilder<'p> {
     }
 
     /// Like `add_outline`, for tests and tools that have no outline. Symbols must be in source
-    /// order, and their qualified names made up of namespace, enclosing symbols, and name. Columns
-    /// are not stored.
+    /// order, and their qualified names made up of namespace, enclosing symbols, and name.
     pub fn add_symbols(&self, file: usize, stamp: ContentStamp, symbols: &[Symbol]) -> Result<()> {
         let record = Record::from_symbols(
             symbols,

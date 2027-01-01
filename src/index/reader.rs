@@ -415,7 +415,6 @@ impl Index {
     }
 
     /// Every file with its symbols, in index order: for tests and tools, not for searching.
-    /// Columns are not stored and come back as 0.
     pub fn for_each_file(
         &self,
         mut visit: impl FnMut(&StoredRepository, &str, &[Symbol]),

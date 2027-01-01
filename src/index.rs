@@ -398,10 +398,13 @@ fn reserve_temporary_index_path(index_path: &Path) -> Result<PathBuf> {
         .file_name()
         .context("index path must include a file name")?
         .to_string_lossy();
+    // Killed runs leave their file behind, and in a container every run has the same process ID.
+    let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
     for sequence in 0..1000 {
         let candidate = index_path.with_file_name(format!(
-            ".{file_name}.tmp-{}-{sequence}",
-            std::process::id()
+            ".{file_name}.tmp-{}-{}",
+            std::process::id(),
+            now + sequence
         ));
         match OpenOptions::new()
             .write(true)
@@ -489,7 +492,10 @@ pub fn index_state(path: &Path, config: &Config) -> Result<IndexState> {
     let header = match Index::open(path) {
         Ok(index) => index.header,
         // Written by another version, or damaged: either way only a rebuild helps.
-        Err(error) if error.is::<CorruptIndex>() => return Ok(IndexState::ConfigurationMismatch),
+        Err(error) if error.is::<CorruptIndex>() => {
+            ensure_replaceable(path)?;
+            return Ok(IndexState::ConfigurationMismatch);
+        }
         Err(error) => return Err(error),
     };
     if header.root != config.root.to_string_lossy()
@@ -522,7 +528,21 @@ mod tests {
         search::{SearchOptions, collapsed_search},
     };
     use format::Section;
-    use std::collections::HashSet;
+    use std::{collections::HashSet, panic};
+
+    #[test]
+    fn a_temporary_index_is_removed_even_after_a_panic() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("index.sqlite");
+        let files = || fs::read_dir(directory.path()).unwrap().count();
+        let result = panic::catch_unwind(|| {
+            let _temporary = TemporaryIndex::beside(&path).unwrap();
+            assert_eq!(files(), 1);
+            panic::resume_unwind(Box::new(()));
+        });
+        assert!(result.is_err());
+        assert_eq!(files(), 0);
+    }
 
     fn test_config(root: &Path, stale_after: Duration) -> Config {
         Config {
