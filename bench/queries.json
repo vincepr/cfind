@@ -1,0 +1,2177 @@
+[
+{
+"category": "exact",
+"args": [
+"qooi_pricingerrorcode",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"TestSiloBuilder",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"CursorEntry",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"RefreshTokenResponse",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"CcittFaxBitReader",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"VertexTypePTT",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"SecretsManagerPurchasables",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"IBatcher",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"ManualTriggerHandler",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"TbcPadding",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"ParseYieldExpression",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"GetDocumentState",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"InternalCompile",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"NonNullableMappedAsDateShouldIgnoreTimeAsync",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"ReminderService_UpdateReplacesScheduleAndETagWithoutDuplicate",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"Invoke",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"MeasureOverride",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"ChartItemInLegendEnd",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"Method",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"ConfigureServices",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"DefaultFromAddress",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"EmptyLineBetweenProjectBlock",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"OwningUser",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"LambdaDebugInfo",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "exact",
+"args": [
+"TargetEntityType",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"PackageChooserV",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"MultiplotC",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"Obsolete",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"ProcessMitigationStrictHan",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"NativeOver",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"Permissio",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"Resource",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"NewLineTokenR",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"CodeAnalysisDiagno",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"RealtimeMcpToo",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"OrleansJsonSer",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"UmbDuplicateDocumentTy",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"CopyAbstractVal",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"HostIommuPro",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "prefix",
+"args": [
+"FutureSubscr",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"OSFileOpenPickerExtension",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"CanvasExtensions",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"TypeCompletionProvider",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"VsTypeScriptVisualStudioProjectFactory",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"Product",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"SqlGenerator",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"Function",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"ReadOnlyComplexType",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"StatRequest",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"StaticResourceStartRecord",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"HostingExtensions",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"statuscode",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"TitledElementWithChildren",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"MarketplaceTests",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "substring",
+"args": [
+"ModeGraphics",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"IFltBffUnnVst",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"IEntTypCnfTst",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"BrwNvCns",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"DgnClnExc",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"PblCntStr",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"InvCrdExc",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"DflSysClc",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"TmMmb",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"AtTrnRnn",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"YtbFldDspVwMdl",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"PckSrcRqs",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"chrstt",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"PstWrtOnlExp",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"IXmlAtt",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "abbreviation",
+"args": [
+"TstVsbVst",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"TestComponnt",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"IWaletService",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"ElementalVaxueProvider",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"CipherRefreence",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"Seuence",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"IDbDatAdapter",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"SystemUsexAddress2_AddressTypeCode",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"ReatedEntity1527",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"CustmItemExpression",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"NewAwesomeTabompletionTests",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"CampaginResponseChannelTypeCode",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"IInitializWeithWindow",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"WebPartAuhorizationEventArgs",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"CreaxionAuditedEntity",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"n_lCass5679",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"XmlDecrpytionTransformTest",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"WrapperDctionary",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"TsetClass",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"SoftwareIdentityNameVersionCxmparer",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "typo",
+"args": [
+"SingleMexhodRootProvider",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Rubeus.KrbDHRepInfo.DHSignedData",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"System.Linq.Expressions.ExpressionStringBuilder.VisitExpressions",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"NPOI.OpenXmlFormats.Wordprocessing.CT_Body.removeTbl",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Samples.SqlServer.SqlCommandExecutor.ExecuteReaderAsync",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Microsoft.AspNetCore.Components.Testing.Playwright.PlaywrightTest.Expect",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"AnalyzerRunner.PerformanceTracker.GetSummary",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"System.Collections.Generic.XbimMultiValueDictionary.Create",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"C5.Tests.IC.Equals",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Greenshot.Plugin.Collage.ICollageLanguage.Making",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Vendored.System.Diagnostics.Tests.ActivityTests.ActivityIdNonHierarchicalOverflow",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Stryker.Core.UnitTest.Options.Inputs.ThresholdLowInputTests.MustBeBetween0and100",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Microsoft.CodeAnalysis.CSharp.Completion.Providers.PropertySubpatternCompletionProvider.PropertySubpatternCompletionProvider",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"MassTransit.Transports.Fabric.QueueMetric.MessageCount",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"Microsoft.ReportingServices.OnDemandReportRendering.RowInstance.UpdateRecordRow",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "qualified",
+"args": [
+"System.Windows.Markup.IValueSerializerContext.GetValueSerializerFor",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--qualified"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"Nop",
+"Quote",
+"Model",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"Duplicati",
+"Package",
+"Facet",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"WasiPollWorld",
+"Pollable",
+"Pollable",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"OpenAI",
+"Internal",
+"Type",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"Microsoft",
+"Lsp",
+"Factory",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"OpenAI",
+"Open",
+"Client",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"System",
+"Get",
+"Tests",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"Microsoft",
+"Customer",
+"Trigger",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"BililiveRecorder",
+"Export",
+"Handler",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"Nop",
+"Predefined",
+"Consumer",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"LangChain",
+"Ask",
+"Tool",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"ValveResourceFormat",
+"Collection",
+"Input",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"System",
+"Contract",
+"Attribute",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"Microsoft",
+"Hub",
+"Tests",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "multi-term",
+"args": [
+"System",
+"Cbor",
+"Tests",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"To",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Get",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Is",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Percentage",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"property"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"CT",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"class"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"N",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"namespace"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Insert",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Cancel",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"n",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"class"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Symlink",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Can",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Filter",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Get",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Responses",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "kind filter",
+"args": [
+"Persistable",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"method"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Import",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^dataverse/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Typed",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^test/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Display",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Did",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^dotnet/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Text",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Is",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Get",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^tracer/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Get",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^ooxml/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Should",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"To",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"System",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Fog",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^Renderer/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Opportunity",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^dataverse/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Canvas",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "path filter",
+"args": [
+"Test",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--filter",
+"^src/"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"Microsoft.CodeAnalysis.CSharp.UnitTests.CodeGen",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"namespace"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"Datadog.Trace.Ci.Agent.Payloads",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"namespace"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"ByValStdcallcaller_INNER2",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"delegate"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"ObjectFactory",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"delegate"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"FilenameFilter",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"trait"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"MethodHandler",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"trait"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"_fnMap",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"function"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"convertPropertyToColumnConfig",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"function"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"ProgressBar",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"struct"
+]
+},
+{
+"category": "other kinds",
+"args": [
+"FileRotate",
+"--collapse",
+"none",
+"--limit",
+"50",
+"--type",
+"struct"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"DatabaseContext",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"Gzip",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"id",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"v2",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"OrderService",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"IRepository",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"get",
+"user",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"Startup",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"ConfigureServices",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"Acme.Data.DatabaseContext",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"JsonSerializer",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"Artikel",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"NoSuchSymbolQzxw",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"T",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"EventBus",
+"Publish",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "hand-written",
+"args": [
+"\u00dcberpr\u00fcfung",
+"--collapse",
+"none",
+"--limit",
+"50"
+]
+},
+{
+"category": "default output",
+"args": [
+"PackageReader"
+]
+},
+{
+"category": "default output",
+"args": [
+"PackageReader",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"SemanticDescription"
+]
+},
+{
+"category": "default output",
+"args": [
+"SemanticDescription",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"TestEventsContextFactory"
+]
+},
+{
+"category": "default output",
+"args": [
+"TestEventsContextFactory",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"LocalizationOptions"
+]
+},
+{
+"category": "default output",
+"args": [
+"LocalizationOptions",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"PluginSignatureGate"
+]
+},
+{
+"category": "default output",
+"args": [
+"PluginSignatureGate",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"TestModuleExtensionInfo"
+]
+},
+{
+"category": "default output",
+"args": [
+"TestModuleExtensionInfo",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"RemoveJobCommand"
+]
+},
+{
+"category": "default output",
+"args": [
+"RemoveJobCommand",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"BasicTestMethod"
+]
+},
+{
+"category": "default output",
+"args": [
+"BasicTestMethod",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"PublicKeyCredential"
+]
+},
+{
+"category": "default output",
+"args": [
+"PublicKeyCredential",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"HttpStrictTransportSecurityMode"
+]
+},
+{
+"category": "default output",
+"args": [
+"HttpStrictTransportSecurityMode",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"lookupmapping_statuscode"
+]
+},
+{
+"category": "default output",
+"args": [
+"lookupmapping_statuscode",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"Package"
+]
+},
+{
+"category": "default output",
+"args": [
+"Package",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"TestThreadStateProperty"
+]
+},
+{
+"category": "default output",
+"args": [
+"TestThreadStateProperty",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"CreatePointerTypeSymbol"
+]
+},
+{
+"category": "default output",
+"args": [
+"CreatePointerTypeSymbol",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"TextBlock_IsVisibleChanged"
+]
+},
+{
+"category": "default output",
+"args": [
+"TextBlock_IsVisibleChanged",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"Latest"
+]
+},
+{
+"category": "default output",
+"args": [
+"Latest",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"ClickingAnchorWithNoHrefShouldNotNavigate"
+]
+},
+{
+"category": "default output",
+"args": [
+"ClickingAnchorWithNoHrefShouldNotNavigate",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+},
+{
+"category": "default output",
+"args": [
+"EnsureCapacity_Generic_DictionaryNotEmpty_SetsToAtLeastTheRequested"
+]
+},
+{
+"category": "default output",
+"args": [
+"EnsureCapacity_Generic_DictionaryNotEmpty_SetsToAtLeastTheRequested",
+"--collapse",
+"type",
+"--commit-url",
+"--qualified"
+]
+}
+]
