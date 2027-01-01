@@ -1307,6 +1307,88 @@ fn type_collapse_names_a_group_by_its_best_member_when_the_type_does_not_match()
     assert!(!stdout.contains("getOrder"), "{stdout}");
 }
 
+#[test]
+fn indexes_deeply_nested_csharp_expressions() {
+    let expression = deeply_nested_expression("\"a\"");
+    assert_deeply_nested_source_is_indexed(
+        "cs",
+        &format!(
+            "class DeepBefore {{ void Run() {{ var s = {expression}; }} }}\nclass DeepAfter {{ }}\n"
+        ),
+        "class",
+    );
+}
+
+#[test]
+fn indexes_deeply_nested_javascript_expressions() {
+    assert_deeply_nested_source_is_indexed("js", &deeply_nested_script(), "function");
+}
+
+#[test]
+fn indexes_deeply_nested_typescript_expressions() {
+    assert_deeply_nested_source_is_indexed("ts", &deeply_nested_script(), "function");
+}
+
+#[test]
+fn indexes_deeply_nested_rust_expressions() {
+    let expression = deeply_nested_expression("1");
+    assert_deeply_nested_source_is_indexed(
+        "rs",
+        &format!("fn DeepBefore() {{ let s = {expression}; }}\nfn DeepAfter() {{ }}\n"),
+        "function",
+    );
+}
+
+/// Every operator adds a syntax-tree level, so this is far deeper than a default
+/// thread stack can hold when each level takes a stack frame.
+fn deeply_nested_expression(operand: &str) -> String {
+    vec![operand; 20_000].join(" + ")
+}
+
+fn deeply_nested_script() -> String {
+    let expression = deeply_nested_expression("\"a\"");
+    format!("function DeepBefore() {{ const s = {expression}; }}\nfunction DeepAfter() {{ }}\n")
+}
+
+/// Expects `source` to declare `DeepBefore` on line 1, holding the nested
+/// expression, and `DeepAfter` on line 2.
+fn assert_deeply_nested_source_is_indexed(extension: &str, source: &str, kind: &str) {
+    let temporary = TempDir::new().unwrap();
+    let workspace = temporary.path().join("workspace");
+    let index_path = temporary.path().join("index.sqlite");
+    let file_name = format!("Deep.{extension}");
+    run_git(temporary.path(), &["init", workspace.to_str().unwrap()]);
+    fs::write(workspace.join(&file_name), source).unwrap();
+    run_git(&workspace, &["add", &file_name]);
+
+    let output = cfind_command(&workspace, &index_path)
+        .arg("--index")
+        .env_remove("RUST_MIN_STACK")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{}: {stderr}", output.status);
+
+    let database = open_database(&index_path).unwrap();
+    let symbols = database
+        .prepare(
+            "SELECT qualified_name, kind, start_line FROM symbols
+             WHERE name LIKE 'Deep%' ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<Vec<(String, String, usize)>>>()
+        .unwrap();
+    assert_eq!(
+        symbols,
+        [
+            ("DeepBefore".to_owned(), kind.to_owned(), 1),
+            ("DeepAfter".to_owned(), kind.to_owned(), 2),
+        ]
+    );
+}
+
 fn cfind_command(workspace: &Path, index_path: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_cfind"));
     command
