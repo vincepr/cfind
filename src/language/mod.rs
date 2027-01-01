@@ -3,10 +3,10 @@ mod javascript;
 mod rust;
 mod typescript;
 
-use std::{cell::Cell, fs, path::Path};
+use std::{cell::Cell, fs, path::Path, rc::Rc};
 
 use anyhow::{Context, Result};
-use tree_sitter::{Language, Node, ParseOptions, ParseState, Parser, Point};
+use tree_sitter::{Language, Node, ParseOptions, ParseState, Parser, Point, Tree};
 
 use crate::{Symbol, config::SupportedLanguage};
 
@@ -136,35 +136,82 @@ fn parse_source_with_adapter(
         }
         anyhow::bail!("Tree-sitter did not produce a syntax tree");
     };
-    let mut symbols = Vec::new();
-    let mut enclosing_definitions = Vec::new();
-    collect_symbols(
-        tree.root_node(),
-        source,
-        adapter,
-        &mut enclosing_definitions,
-        None,
-        &mut symbols,
-    );
-    Ok(symbols)
+    Ok(collect_symbols(&tree, source, adapter))
 }
 
-fn collect_symbols(
+/// A node on the path from the root to the node being visited.
+struct OpenNode {
+    namespace: Option<Rc<str>>,
+    /// Starts as `namespace`, then follows `LanguageAdapter::namespace_after`.
+    child_namespace: Option<Rc<str>>,
+    is_enclosing_definition: bool,
+}
+
+/// Visits the tree in source order. Syntax trees can be as deep as the source is
+/// long (`a + b + c + ...` nests once per operator), so the path to the current
+/// node is kept on the heap instead of recursing on the thread's stack.
+fn collect_symbols(tree: &Tree, source: &[u8], adapter: &dyn LanguageAdapter) -> Vec<Symbol> {
+    let mut symbols = Vec::new();
+    let mut enclosing_definitions = Vec::new();
+    let mut open_nodes: Vec<OpenNode> = Vec::new();
+    let mut cursor = tree.walk();
+    loop {
+        let namespace = open_nodes
+            .last()
+            .and_then(|parent| parent.child_namespace.clone());
+        open_nodes.push(open_node(
+            cursor.node(),
+            source,
+            adapter,
+            &mut enclosing_definitions,
+            namespace,
+            &mut symbols,
+        ));
+        if cursor.goto_first_child() {
+            continue;
+        }
+
+        loop {
+            if open_nodes
+                .pop()
+                .is_some_and(|node| node.is_enclosing_definition)
+            {
+                enclosing_definitions.pop();
+            }
+            let Some(parent) = open_nodes.last_mut() else {
+                return symbols;
+            };
+            if let Some(namespace) =
+                adapter.namespace_after(cursor.node(), source, parent.namespace.as_deref())
+            {
+                parent.child_namespace = Some(namespace.into());
+            }
+            if cursor.goto_next_sibling() {
+                break;
+            }
+            cursor.goto_parent();
+        }
+    }
+}
+
+/// Records the symbol `node` defines, if any, and the context for its children.
+fn open_node(
     node: Node<'_>,
     source: &[u8],
     adapter: &dyn LanguageAdapter,
     enclosing_definitions: &mut Vec<String>,
-    namespace: Option<&str>,
+    namespace: Option<Rc<str>>,
     symbols: &mut Vec<Symbol>,
-) {
+) -> OpenNode {
     let definition = adapter.definition(node).and_then(|definition| {
         let name = definition.name.utf8_text(source).ok()?.trim().to_owned();
         (!name.is_empty()).then_some((definition.kind, name))
     });
 
-    let mut next_namespace = namespace.map(str::to_owned);
-    let mut pushed_definition = false;
+    let mut next_namespace = namespace.clone();
+    let mut is_enclosing_definition = false;
     if let Some((kind, name)) = definition {
+        let namespace = namespace.as_deref();
         let start = node.start_position();
         let end = node.end_position();
         let is_namespace = kind == "namespace";
@@ -204,30 +251,17 @@ fn collect_symbols(
             },
         });
         if is_namespace {
-            next_namespace = Some(indexed_name);
+            next_namespace = Some(indexed_name.into());
         } else {
             enclosing_definitions.push(name);
-            pushed_definition = true;
+            is_enclosing_definition = true;
         }
     }
 
-    let mut cursor = node.walk();
-    let mut sibling_namespace = next_namespace.clone();
-    for child in node.children(&mut cursor) {
-        collect_symbols(
-            child,
-            source,
-            adapter,
-            enclosing_definitions,
-            sibling_namespace.as_deref(),
-            symbols,
-        );
-        if let Some(namespace) = adapter.namespace_after(child, source, next_namespace.as_deref()) {
-            sibling_namespace = Some(namespace);
-        }
-    }
-    if pushed_definition {
-        enclosing_definitions.pop();
+    OpenNode {
+        child_namespace: next_namespace.clone(),
+        namespace: next_namespace,
+        is_enclosing_definition,
     }
 }
 
