@@ -1,5 +1,9 @@
 mod lexer;
 mod literals;
+#[cfg(test)]
+mod parity;
+#[cfg(test)]
+mod robustness;
 mod scanner;
 
 use super::LanguageAdapter;

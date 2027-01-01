@@ -36,8 +36,12 @@ These rules apply to all contributors and coding agents working in this reposito
 - `src/language/mod.rs` owns shared Tree-sitter parsing and traversal.
 - `src/language/outline.rs` owns what parsing a file returns, and `minified.rs` which files are not
   worth it. Index and search see nothing of how a language is parsed.
+- `src/language/csharp/` owns the C# scanner, which replaces Tree-sitter for this language:
+  `literals.rs` skips comments and strings, `lexer.rs` produces tokens and handles `#if`, and
+  `scanner.rs` finds declarations. Its tests compare it with Tree-sitter in `parity.rs`.
 - Each supported language owns its grammar metadata and symbol rules in
-  `src/language/<language>.rs` by implementing `LanguageAdapter`.
+  `src/language/<language>.rs` by implementing `LanguageAdapter`, and `TreeAdapter` if it is parsed
+  with Tree-sitter.
 
 Do not add a heuristic fallback for arbitrary Tree-sitter grammars. A language is supported only
 when it has an explicit adapter and tests demonstrating useful symbol extraction.
@@ -100,6 +104,11 @@ when it has an explicit adapter and tests demonstrating useful symbol extraction
 - Normalize Tree-sitter node kinds into concise, stable symbol kinds used by `--type`.
 - Add adapter tests for representative declarations and for special cases that exclude false
   positives.
+- New C# syntax needs a fixture in `tests/fixtures/csharp/`, where the scanner and Tree-sitter must
+  agree on every field, or a `difference_` test that states both answers and why ours is right. Do
+  not relax the comparison. After a change, also compare a directory of real code:
+  `CFIND_PARITY_DIR=<directory> cargo test --release parity_of_directory -- --ignored --nocapture`.
+- The C# scanner must not recurse or read input more than once; `robustness.rs` checks this.
 - Preserve one-based source lines in indexed and displayed results.
 
 ## Testing
