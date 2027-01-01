@@ -141,9 +141,11 @@ fn parse_source_with_adapter(
 
 /// A node on the path from the root to the node being visited.
 struct OpenNode {
-    namespace: Option<Rc<str>>,
-    /// Starts as `namespace`, then follows `LanguageAdapter::namespace_after`.
-    child_namespace: Option<Rc<str>>,
+    /// Namespace inside this node, including the one it declares itself.
+    inner_namespace: Option<Rc<str>>,
+    /// Namespace of the next child: `inner_namespace` until a child changes it
+    /// through `LanguageAdapter::namespace_after`.
+    next_child_namespace: Option<Rc<str>>,
     is_enclosing_definition: bool,
 }
 
@@ -158,7 +160,7 @@ fn collect_symbols(tree: &Tree, source: &[u8], adapter: &dyn LanguageAdapter) ->
     loop {
         let namespace = open_nodes
             .last()
-            .and_then(|parent| parent.child_namespace.clone());
+            .and_then(|parent| parent.next_child_namespace.clone());
         open_nodes.push(open_node(
             cursor.node(),
             source,
@@ -182,9 +184,9 @@ fn collect_symbols(tree: &Tree, source: &[u8], adapter: &dyn LanguageAdapter) ->
                 return symbols;
             };
             if let Some(namespace) =
-                adapter.namespace_after(cursor.node(), source, parent.namespace.as_deref())
+                adapter.namespace_after(cursor.node(), source, parent.inner_namespace.as_deref())
             {
-                parent.child_namespace = Some(namespace.into());
+                parent.next_child_namespace = Some(namespace.into());
             }
             if cursor.goto_next_sibling() {
                 break;
@@ -195,6 +197,8 @@ fn collect_symbols(tree: &Tree, source: &[u8], adapter: &dyn LanguageAdapter) ->
 }
 
 /// Records the symbol `node` defines, if any, and the context for its children.
+/// When `is_enclosing_definition` is set, the definition's name was pushed onto
+/// `enclosing_definitions` and the caller must pop it after the last child.
 fn open_node(
     node: Node<'_>,
     source: &[u8],
@@ -208,7 +212,7 @@ fn open_node(
         (!name.is_empty()).then_some((definition.kind, name))
     });
 
-    let mut next_namespace = namespace.clone();
+    let mut inner_namespace = namespace.clone();
     let mut is_enclosing_definition = false;
     if let Some((kind, name)) = definition {
         let namespace = namespace.as_deref();
@@ -251,7 +255,7 @@ fn open_node(
             },
         });
         if is_namespace {
-            next_namespace = Some(indexed_name.into());
+            inner_namespace = Some(indexed_name.into());
         } else {
             enclosing_definitions.push(name);
             is_enclosing_definition = true;
@@ -259,8 +263,8 @@ fn open_node(
     }
 
     OpenNode {
-        child_namespace: next_namespace.clone(),
-        namespace: next_namespace,
+        next_child_namespace: inner_namespace.clone(),
+        inner_namespace,
         is_enclosing_definition,
     }
 }

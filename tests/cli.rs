@@ -1309,7 +1309,7 @@ fn type_collapse_names_a_group_by_its_best_member_when_the_type_does_not_match()
 
 #[test]
 fn indexes_deeply_nested_csharp_expressions() {
-    let expression = vec!["\"a\""; 20_000].join(" + ");
+    let expression = deeply_nested_expression("\"a\"");
     assert_deeply_nested_source_is_indexed(
         "cs",
         &format!(
@@ -1331,7 +1331,7 @@ fn indexes_deeply_nested_typescript_expressions() {
 
 #[test]
 fn indexes_deeply_nested_rust_expressions() {
-    let expression = vec!["1"; 20_000].join(" + ");
+    let expression = deeply_nested_expression("1");
     assert_deeply_nested_source_is_indexed(
         "rs",
         &format!("fn DeepBefore() {{ let s = {expression}; }}\nfn DeepAfter() {{ }}\n"),
@@ -1339,8 +1339,14 @@ fn indexes_deeply_nested_rust_expressions() {
     );
 }
 
+/// Every operator adds a syntax-tree level, so this is far deeper than a default
+/// thread stack can hold when each level takes a stack frame.
+fn deeply_nested_expression(operand: &str) -> String {
+    vec![operand; 20_000].join(" + ")
+}
+
 fn deeply_nested_script() -> String {
-    let expression = vec!["\"a\""; 20_000].join(" + ");
+    let expression = deeply_nested_expression("\"a\"");
     format!("function DeepBefore() {{ const s = {expression}; }}\nfunction DeepAfter() {{ }}\n")
 }
 
