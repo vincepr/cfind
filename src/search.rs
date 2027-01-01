@@ -1,30 +1,31 @@
+//! Query semantics and presentation of results. `engine` finds the best matches, `score` rates one
+//! name, and `files` rates locations.
+
+mod engine;
+mod files;
+#[cfg(test)]
+mod oracle;
+mod score;
+
 use std::{
-    cmp::Ordering,
     collections::HashMap,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use anyhow::{Context, Result};
+use rayon::prelude::*;
 use regex::Regex;
-use rusqlite::Connection;
-use strsim::osa_distance;
 
+use self::{
+    engine::{Engine, Hit, Query, TextScorer, location},
+    files::FileKeys,
+};
 use crate::{
     CollapsedResult, SearchResult,
     git::{remote_branch_file_url, remote_file_url},
+    index::{CorruptIndex, DecodedBlob, Index},
 };
-
-struct RankedResult {
-    result: SearchResult,
-    repository_root: String,
-    full_coverage: bool,
-    covered_terms: usize,
-    exact_short_terms: usize,
-    similarity: u32,
-    is_test: bool,
-    proximity: (usize, usize),
-}
 
 /// Everything a search needs besides the query itself.
 #[derive(Debug, Clone, Copy)]
@@ -53,28 +54,13 @@ impl<'a> SearchOptions<'a> {
 }
 
 /// Every match on its own row, for callers that do not need collapsing.
-pub fn search(
-    connection: &Connection,
-    query: &str,
-    from: &Path,
-    limit: usize,
-) -> Result<Vec<SearchResult>> {
-    Ok(collapsed_search(
-        connection,
-        &[query.to_owned()],
-        SearchOptions::new(from, limit),
-    )?
-    .into_iter()
-    .map(|result| result.representative)
-    .collect())
-}
-
-pub fn distinct_symbol_kinds(connection: &Connection) -> Result<Vec<String>> {
-    let mut statement = connection.prepare("SELECT DISTINCT kind FROM symbols ORDER BY kind")?;
-    let kinds = statement
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(kinds)
+pub fn search(index: &Index, query: &str, from: &Path, limit: usize) -> Result<Vec<SearchResult>> {
+    Ok(
+        collapsed_search(index, &[query.to_owned()], SearchOptions::new(from, limit))?
+            .into_iter()
+            .map(|result| result.representative)
+            .collect(),
+    )
 }
 
 /// How many symbols one printed row stands for.
@@ -88,255 +74,180 @@ pub enum Collapse {
     Repository,
 }
 
-/// Ranks every match, then folds the ranked list to the requested granularity.
+/// Ranks every match, then folds the ranked list to the requested granularity. Fails with
+/// `CorruptIndex` if the index turns out to be damaged.
 pub fn collapsed_search(
-    connection: &Connection,
+    index: &Index,
     query_parts: &[String],
     options: SearchOptions<'_>,
+) -> Result<Vec<CollapsedResult>> {
+    search_index(index, query_parts, options, false)
+}
+
+/// `exhaustive` scores every symbol from its text instead of taking shortcuts.
+fn search_index(
+    index: &Index,
+    query_parts: &[String],
+    options: SearchOptions<'_>,
+    exhaustive: bool,
 ) -> Result<Vec<CollapsedResult>> {
     let terms = query_terms(query_parts)?;
     if options.limit == 0 {
         return Ok(Vec::new());
     }
-    let ranked = ranked_filtered_terms(connection, &terms, options)?;
-    // A namespace has no declaring type, so it is keyed apart from a type of the
-    // same qualified name rather than merged with it.
-    type GroupKey = (String, bool, String);
-    let mut namespaces: HashMap<(String, String), usize> = HashMap::new();
-    let mut groups: HashMap<GroupKey, usize> = HashMap::new();
-    let mut results: Vec<CollapsedResult> = Vec::new();
-    for mut item in ranked {
-        // One namespace declared across many files is one concept, not many hits.
-        let namespace_key = (item.result.kind == "namespace").then(|| {
-            (
-                item.repository_root.clone(),
-                item.result.name.to_ascii_lowercase(),
-            )
-        });
-        if let Some(key) = &namespace_key
-            && let Some(index) = namespaces.get(key).copied()
-        {
-            results[index].match_count += 1;
-            continue;
-        }
-        let index = match collapse_key(&item, options.collapse) {
-            None => {
-                results.push(CollapsedResult {
-                    representative: item.result,
-                    match_count: 1,
-                });
-                results.len() - 1
-            }
-            // Counting past --limit keeps one row per group and a complete count.
-            Some(key) => match groups.get(&key).copied() {
-                Some(index) => {
-                    let group = &mut results[index];
-                    group.match_count += 1;
-                    // A group reads better named by its own type than by one of
-                    // its members, whenever that type matched the query too.
-                    if item.result.qualified_name == key.2
-                        && group.representative.qualified_name != key.2
-                    {
-                        item.result.match_score = item
-                            .result
-                            .match_score
-                            .max(group.representative.match_score);
-                        group.representative = item.result;
-                    }
-                    index
-                }
-                None => {
-                    groups.insert(key, results.len());
-                    results.push(CollapsedResult {
-                        representative: item.result,
-                        match_count: 1,
-                    });
-                    results.len() - 1
-                }
-            },
-        };
-        if let Some(key) = namespace_key {
-            namespaces.insert(key, index);
-        }
-    }
-    results.truncate(options.limit);
-    Ok(results)
-}
-
-fn collapse_key(item: &RankedResult, collapse: Collapse) -> Option<(String, bool, String)> {
-    match collapse {
-        Collapse::None => None,
-        Collapse::Repository => Some((item.repository_root.clone(), false, String::new())),
-        Collapse::Type => Some((
-            item.repository_root.clone(),
-            item.result.kind == "namespace",
-            enclosing_qualified_name(&item.result)
-                .unwrap_or(&item.result.qualified_name)
-                .to_owned(),
-        )),
-    }
-}
-
-fn enclosing_qualified_name(result: &SearchResult) -> Option<&str> {
-    result.parent.as_ref()?;
-    let enclosing = result.qualified_name.strip_suffix(&result.name)?;
-    enclosing
-        .strip_suffix("::")
-        .or_else(|| enclosing.strip_suffix('.'))
-}
-
-fn ranked_filtered_terms(
-    connection: &Connection,
-    terms: &[String],
-    options: SearchOptions<'_>,
-) -> Result<Vec<RankedResult>> {
-    let canonical_terms = terms
-        .iter()
-        .map(|term| canonical_name(term))
-        .collect::<Vec<_>>();
     let path_filter = options
         .path_filter
         .map(Regex::new)
         .transpose()
         .context("invalid --filter regex")?;
-    let mut statement = connection.prepare(
-        "SELECT s.name, s.qualified_name, s.kind, s.parent, s.namespace,
-                s.start_line, s.end_line,
-                f.path, r.root, r.remote, r.revision, r.branch,
-                r.origin_branch, r.current_branch, r.last_fetch_at
-         FROM symbols s
-         JOIN files f ON f.id = s.file_id
-         JOIN repositories r ON r.id = f.repository_id",
+    let mut engine = Engine::new(
+        index,
+        &Query {
+            terms: &terms,
+            kind: options.symbol_kind,
+            collapse: options.collapse,
+            limit: options.limit,
+        },
+        || FileKeys::new(index, options.from, path_filter.as_ref()),
+        exhaustive,
     )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, Option<String>>(3)?,
-            row.get::<_, Option<String>>(4)?,
-            row.get::<_, usize>(5)?,
-            row.get::<_, usize>(6)?,
-            row.get::<_, String>(7)?,
-            row.get::<_, String>(8)?,
-            row.get::<_, Option<String>>(9)?,
-            row.get::<_, String>(10)?,
-            row.get::<_, Option<String>>(11)?,
-            row.get::<_, Option<String>>(12)?,
-            row.get::<_, Option<String>>(13)?,
-            row.get::<_, Option<u64>>(14)?,
-        ))
-    })?;
+    let hits = engine.run()?;
+    Ok(present(index, &engine, &hits, options.annotate_git_state)?)
+}
 
-    let mut ranked = Vec::new();
-    for row in rows {
-        let (
-            name,
-            qualified_name,
-            kind,
-            parent,
-            namespace,
-            start_line,
-            end_line,
-            relative_path,
-            root,
-            remote,
-            revision,
-            branch,
-            origin_branch,
-            current_branch,
-            last_fetch_at,
-        ) = row?;
-        if options.symbol_kind.is_some_and(|filter| kind != filter) {
-            continue;
-        }
-        if path_filter
-            .as_ref()
-            .is_some_and(|filter| !filter.is_match(&relative_path))
-        {
-            continue;
-        }
-        let mut covered_terms = 0;
-        let mut exact_short_terms = 0;
-        let short_name = canonical_name(&name);
-        let qualified = canonical_name(&qualified_name);
-        let mut total_similarity = 0_u64;
-        let mut best_term_score = 0_u32;
-        for term in &canonical_terms {
-            let short_score = canonical_similarity(term, &short_name);
-            if short_score == 10_000 {
-                exact_short_terms += 1;
-            }
-            let raw_qualified_score = if qualified_name == name {
-                0
-            } else {
-                canonical_similarity(term, &qualified)
-            };
-            let qualified_score = match raw_qualified_score {
-                0 => 0,
-                10_000 => 9_900,
-                score => score * 95 / 100,
-            };
-            let term_score = short_score.max(qualified_score);
-            // The reported tier describes the best single term, before the
-            // qualified-name discount and the multi-term average that ranking
-            // uses - averaging an exact hit with a miss names no real band.
-            best_term_score = best_term_score.max(short_score.max(raw_qualified_score));
-            if term_score > 0 {
-                covered_terms += 1;
-                total_similarity += u64::from(term_score);
-            }
-        }
-        if covered_terms == 0 {
-            continue;
-        }
-        let similarity = (total_similarity / terms.len() as u64) as u32;
-        let local_path = Path::new(&root).join(&relative_path);
-        ranked.push(RankedResult {
-            proximity: proximity(options.from, &local_path),
-            result: SearchResult {
-                name,
-                qualified_name,
-                kind,
-                match_score: best_term_score.min(10_000) as u16,
-                namespace,
-                parent,
-                local_path,
-                relative_path: relative_path.clone(),
-                start_line,
-                end_line,
-                remote_url: branch.as_deref().and_then(|branch| {
-                    remote_branch_file_url(remote.as_deref(), branch, &relative_path, start_line)
-                }),
-                commit_url: remote_file_url(
-                    remote.as_deref(),
-                    &revision,
-                    &relative_path,
-                    start_line,
-                    end_line,
-                ),
-                git_state: options
-                    .annotate_git_state
-                    .then(|| {
-                        git_state(
-                            remote.as_deref(),
-                            origin_branch.as_deref(),
-                            current_branch.as_deref(),
-                            last_fetch_at,
-                        )
-                    })
-                    .flatten(),
-            },
-            repository_root: root,
-            full_coverage: covered_terms == terms.len(),
-            covered_terms,
-            exact_short_terms,
-            similarity,
-            is_test: is_test_path(&relative_path),
-        });
+/// What a printed row needs from the symbol chunks.
+struct Row {
+    symbol: crate::Symbol,
+    score: u32,
+}
+
+/// Turns hits into results. Only here are names, paths, lines, and links put together.
+fn present(
+    index: &Index,
+    engine: &Engine<'_>,
+    hits: &[Hit],
+    annotate_git_state: bool,
+) -> std::result::Result<Vec<CollapsedResult>, CorruptIndex> {
+    let keys = hits
+        .iter()
+        .flat_map(|hit| [Some(hit.key), hit.best])
+        .flatten()
+        .collect::<Vec<_>>();
+    // Chunks are decoded whole, so visit each one once.
+    let mut by_chunk: HashMap<usize, HashMap<u32, Vec<(u32, u128)>>> = HashMap::new();
+    for key in keys {
+        let (file, symbol) = location(key);
+        let blob = engine.blobs.blob_of_file[file as usize];
+        by_chunk
+            .entry(index.chunk_of_blob(blob))
+            .or_default()
+            .entry(blob)
+            .or_default()
+            .push((symbol, key));
     }
-    ranked.sort_by(compare_ranked);
-    Ok(ranked)
+    let rows = by_chunk
+        .into_par_iter()
+        .map(|(chunk, blobs)| {
+            let mut rows = Vec::new();
+            let mut scorer = TextScorer::default();
+            index.decode_blobs(
+                &engine.blobs,
+                chunk,
+                |blob| blobs.contains_key(&(blob as u32)),
+                |blob, decoded| {
+                    for &(symbol, key) in &blobs[&(blob as u32)] {
+                        let row = Row {
+                            symbol: index.symbol(&engine.names, &decoded, symbol as usize)?,
+                            score: best_term(index, engine, &mut scorer, &decoded, symbol)?,
+                        };
+                        rows.push((key, row));
+                    }
+                    Ok::<_, CorruptIndex>(())
+                },
+            )?;
+            Ok(rows)
+        })
+        .collect::<std::result::Result<Vec<_>, CorruptIndex>>()?
+        .into_iter()
+        .flatten()
+        .collect::<HashMap<_, _>>();
+    let mut files = hits
+        .iter()
+        .map(|hit| location(hit.key).0)
+        .collect::<Vec<_>>();
+    files.sort_unstable();
+    files.dedup();
+    let paths = index.paths(&files)?;
+
+    hits.iter()
+        .map(|hit| {
+            const MISSING: CorruptIndex = CorruptIndex("a listed symbol is missing");
+            let row = rows.get(&hit.key).ok_or(MISSING)?;
+            let best = hit
+                .best
+                .and_then(|best| rows.get(&best))
+                .map_or(0, |best| best.score);
+            let file = location(hit.key).0;
+            let position = files.binary_search(&file).map_err(|_| MISSING)?;
+            let path = &paths[position];
+            let repository = &index.repositories()[index.repository_of(file) as usize];
+            let remote = repository.remote.as_deref();
+            let symbol = row.symbol.clone();
+            Ok(CollapsedResult {
+                match_count: hit.matches,
+                representative: SearchResult {
+                    match_score: row.score.max(best) as u16,
+                    local_path: Path::new(&repository.root).join(path),
+                    relative_path: path.clone(),
+                    remote_url: repository.branch.as_deref().and_then(|branch| {
+                        remote_branch_file_url(remote, branch, path, symbol.start_line)
+                    }),
+                    commit_url: remote_file_url(
+                        remote,
+                        &repository.revision,
+                        path,
+                        symbol.start_line,
+                        symbol.end_line,
+                    ),
+                    git_state: annotate_git_state
+                        .then(|| {
+                            git_state(
+                                remote,
+                                repository.origin_branch.as_deref(),
+                                repository.current_branch.as_deref(),
+                                repository.last_fetch_at,
+                            )
+                        })
+                        .flatten(),
+                    name: symbol.name,
+                    qualified_name: symbol.qualified_name,
+                    kind: symbol.kind,
+                    namespace: symbol.namespace,
+                    parent: symbol.parent,
+                    start_line: symbol.start_line,
+                    end_line: symbol.end_line,
+                },
+            })
+        })
+        .collect()
+}
+
+/// The reported tier describes the best single term, before the qualified-name discount and the
+/// multi-term average that ranking uses - averaging an exact hit with a miss names no real band.
+fn best_term(
+    index: &Index,
+    engine: &Engine<'_>,
+    scorer: &mut TextScorer,
+    blob: &DecodedBlob,
+    symbol: u32,
+) -> std::result::Result<u32, CorruptIndex> {
+    let symbol = blob
+        .symbols
+        .get(symbol as usize)
+        .ok_or(CorruptIndex("symbol number out of range"))?;
+    let is_namespace = Some(symbol.kind) == index.header.namespace_kind();
+    let chain = blob.chain(symbol.scope.filter(|_| !is_namespace));
+    scorer.best_term(engine, symbol.name, &chain)
 }
 
 /// How far the local checkout can be trusted: fetch age in whole days, plus the
@@ -366,8 +277,8 @@ fn git_state(
     Some(format!("{fetch}{branch}"))
 }
 
-/// Word for the score band `canonical_similarity` produced, so callers never
-/// have to know the scale.
+/// Word for the band that a score is in, so callers never have to know the
+/// scale.
 pub fn match_tier(score: u16) -> &'static str {
     match score {
         10_000 => "exact",
@@ -379,39 +290,6 @@ pub fn match_tier(score: u16) -> &'static str {
     }
 }
 
-fn compare_ranked(left: &RankedResult, right: &RankedResult) -> Ordering {
-    right
-        .full_coverage
-        .cmp(&left.full_coverage)
-        .then_with(|| right.covered_terms.cmp(&left.covered_terms))
-        .then_with(|| right.exact_short_terms.cmp(&left.exact_short_terms))
-        .then_with(|| right.similarity.cmp(&left.similarity))
-        .then_with(|| kind_rank(&left.result.kind).cmp(&kind_rank(&right.result.kind)))
-        .then_with(|| left.is_test.cmp(&right.is_test))
-        .then_with(|| right.proximity.0.cmp(&left.proximity.0))
-        .then_with(|| left.proximity.1.cmp(&right.proximity.1))
-        .then_with(|| left.result.local_path.cmp(&right.result.local_path))
-        .then_with(|| left.result.start_line.cmp(&right.result.start_line))
-}
-
-/// Production code wins ties against its tests. Matches a `test`/`tests` directory or a file stem
-/// ending in `test`, `tests`, or `spec`, which covers the C#, Rust, and TypeScript conventions.
-fn is_test_path(relative_path: &str) -> bool {
-    let (directories, file) = relative_path
-        .rsplit_once('/')
-        .unwrap_or(("", relative_path));
-    let stem = file
-        .rsplit_once('.')
-        .map_or(file, |(stem, _)| stem)
-        .to_ascii_lowercase();
-    stem.ends_with("test")
-        || stem.ends_with("tests")
-        || stem.ends_with("spec")
-        || directories.split('/').any(|directory| {
-            directory.eq_ignore_ascii_case("test") || directory.eq_ignore_ascii_case("tests")
-        })
-}
-
 /// Equally scored declarations answer "where does this live" best from the outside in.
 fn kind_rank(kind: &str) -> u8 {
     match kind {
@@ -419,202 +297,6 @@ fn kind_rank(kind: &str) -> u8 {
         "class" | "struct" | "interface" | "enum" | "record" | "trait" | "type" | "delegate" => 1,
         _ => 2,
     }
-}
-
-#[cfg(test)]
-fn name_similarity(query: &str, candidate: &str) -> u32 {
-    let query = canonical_name(query);
-    let candidate = canonical_name(candidate);
-    canonical_similarity(&query, &candidate)
-}
-
-fn canonical_similarity(query: &CanonicalName, candidate: &CanonicalName) -> u32 {
-    if query.text.is_empty() || candidate.text.is_empty() {
-        return 0;
-    }
-    if query.text == candidate.text {
-        return 10_000;
-    }
-
-    let query_chars = &query.characters;
-    let candidate_chars = &candidate.characters;
-    if candidate_chars.starts_with(query_chars) {
-        return 9_000 + length_closeness(query_chars.len(), candidate_chars.len(), 900);
-    }
-    // Two-character terms only match at a word boundary; shorter ones would match nearly anything.
-    if query_chars.len() >= 2
-        && candidate
-            .boundaries
-            .iter()
-            .any(|&position| candidate_chars[position..].starts_with(query_chars.as_slice()))
-    {
-        return 8_000 + length_closeness(query_chars.len(), candidate_chars.len(), 900);
-    }
-    if query_chars.len() >= 3 && find_subslice(candidate_chars, query_chars).is_some() {
-        return 7_000 + length_closeness(query_chars.len(), candidate_chars.len(), 900);
-    }
-    if query_chars.len() >= 3 && is_subsequence(query_chars, candidate_chars) {
-        // Alignment alone saturates on names with many word boundaries, so average it with how
-        // much of the candidate the query covers: a tight match in a short name wins.
-        let alignment = subsequence_quality(query_chars, candidate_chars, &candidate.boundaries);
-        let coverage = length_closeness(query_chars.len(), candidate_chars.len(), 999);
-        return 6_000 + (alignment + coverage) / 2;
-    }
-
-    // A typo match keeps the query intact except for up to two edits, so it stays below any
-    // subsequence match; the score grows with how much of a long name the edits leave untouched.
-    const TYPO_LIMIT: usize = 2;
-    if query_chars.len() < 4 || query_chars.len().abs_diff(candidate_chars.len()) > TYPO_LIMIT {
-        return 0;
-    }
-    let distance = osa_distance(&query.text, &candidate.text);
-    if distance == 0 || distance > TYPO_LIMIT {
-        return 0;
-    }
-    let longest = query_chars.len().max(candidate_chars.len()) as u32;
-    5_000 + (999 * (longest - distance as u32)) / longest
-}
-
-struct CanonicalName {
-    text: String,
-    characters: Vec<char>,
-    boundaries: Vec<usize>,
-}
-
-fn canonical_name(value: &str) -> CanonicalName {
-    let mut text = String::new();
-    let mut boundaries = Vec::new();
-    let mut previous: Option<char> = None;
-    let mut position = 0;
-    for character in value.chars() {
-        if !character.is_alphanumeric() {
-            previous = None;
-            continue;
-        }
-        if previous.is_none()
-            || previous.is_some_and(|previous| {
-                (previous.is_lowercase() && character.is_uppercase())
-                    || (previous.is_alphabetic() != character.is_alphabetic())
-            })
-        {
-            boundaries.push(position);
-        }
-        for lowercase in character.to_lowercase() {
-            text.push(lowercase);
-            position += 1;
-        }
-        previous = Some(character);
-    }
-    let characters = text.chars().collect();
-    CanonicalName {
-        text,
-        characters,
-        boundaries,
-    }
-}
-
-fn length_closeness(query_length: usize, candidate_length: usize, range: u32) -> u32 {
-    (query_length.min(candidate_length) as u32 * range) / candidate_length.max(1) as u32
-}
-
-fn find_subslice(candidate: &[char], query: &[char]) -> Option<usize> {
-    candidate
-        .windows(query.len())
-        .position(|window| window == query)
-}
-
-/// Cheap allocation-free guard so only real subsequence matches pay for the alignment scoring.
-fn is_subsequence(query: &[char], candidate: &[char]) -> bool {
-    let mut remaining = query.iter();
-    let mut wanted = remaining.next();
-    for character in candidate {
-        if wanted == Some(character) {
-            wanted = remaining.next();
-        }
-    }
-    wanted.is_none()
-}
-
-/// Alignment quality from 1 to 999 for a subsequence match: word-boundary hits earn a bonus and
-/// gaps cost, so a tight, well-aligned match such as `artcl` in `Article` outranks a scattered one.
-fn subsequence_quality(query: &[char], candidate: &[char], boundaries: &[usize]) -> u32 {
-    const MATCH: i32 = 16;
-    const GAP: i32 = 4;
-    const START_BONUS: i32 = 22;
-    const BOUNDARY_BONUS: i32 = 10;
-    const UNMATCHED: i32 = i32::MIN / 4;
-    const MAX_TAIL_PENALTY: usize = 12;
-
-    let bonus = |position: usize| match position {
-        0 => START_BONUS,
-        _ if boundaries.binary_search(&position).is_ok() => BOUNDARY_BONUS,
-        _ => 0,
-    };
-    // best[i] is the score of the best alignment ending with the current query character at i.
-    let mut best = candidate
-        .iter()
-        .enumerate()
-        .map(|(position, character)| {
-            if character == &query[0] {
-                MATCH + bonus(position)
-            } else {
-                UNMATCHED
-            }
-        })
-        .collect::<Vec<_>>();
-    let mut next = vec![UNMATCHED; candidate.len()];
-    for query_character in &query[1..] {
-        next.fill(UNMATCHED);
-        // Carries the best earlier alignment, gap-adjusted so distant predecessors cost more.
-        let mut carried = UNMATCHED;
-        for position in 0..candidate.len() {
-            if position > 0 && best[position - 1] > UNMATCHED {
-                carried = carried.max(best[position - 1] + GAP * (position as i32 - 1));
-            }
-            if &candidate[position] == query_character && carried > UNMATCHED {
-                next[position] = MATCH + bonus(position) + carried - GAP * (position as i32 - 1);
-            }
-        }
-        std::mem::swap(&mut best, &mut next);
-    }
-    let mut score = UNMATCHED;
-    let mut end = None;
-    for (position, &candidate_score) in best.iter().enumerate() {
-        if candidate_score > score {
-            score = candidate_score;
-            end = Some(position);
-        }
-    }
-    let Some(end) = end else { return 1 };
-    let tail = (candidate.len() - 1 - end).min(MAX_TAIL_PENALTY) as i32;
-    let ideal = MATCH * query.len() as i32 + START_BONUS;
-    (999 * (score - tail).max(1) / ideal).clamp(1, 999) as u32
-}
-
-/// Vicinity of a result to the search origin, best first: how many leading path components the two
-/// share, then - only for results inside the origin's own subtree - how far below it they sit.
-/// Results outside that subtree compare equal, so an unrelated repository is never preferred just
-/// for sitting at a shallower path than another.
-fn proximity(from: &Path, target: &Path) -> (usize, usize) {
-    let from = if from.is_file() {
-        from.parent().unwrap_or(from)
-    } else {
-        from
-    };
-    let target = target.parent().unwrap_or(target);
-    let from_components = from.components().collect::<Vec<_>>();
-    let target_components = target.components().collect::<Vec<_>>();
-    let shared = from_components
-        .iter()
-        .zip(&target_components)
-        .take_while(|(left, right)| left == right)
-        .count();
-    let depth_below = if shared == from_components.len() {
-        target_components.len() - shared
-    } else {
-        0
-    };
-    (shared, depth_below)
 }
 
 pub fn query_terms(query_parts: &[String]) -> Result<Vec<String>> {
@@ -640,21 +322,300 @@ pub fn canonical_search_origin(path: &Path) -> Result<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{
+        oracle,
+        score::{Alphabet, Canonical, Scratch, similarity},
+        *,
+    };
+    use crate::{
+        Symbol,
+        index::{IndexBuilder, IndexMetadata, SourceEntry, StoredRepository, content_stamp},
+    };
+    use strsim::osa_distance;
+
+    /// Scores with the engine's scorer, checking it against the reference on the way.
+    fn name_similarity(query: &str, candidate: &str) -> u32 {
+        let (alphabet, terms) = Alphabet::new(&[query.to_owned()]).unwrap();
+        let mut canonical = Canonical::default();
+        canonical.append(candidate.as_bytes(), &alphabet);
+        let score = similarity(&terms[0], &canonical, &mut Scratch::default());
+        assert_eq!(
+            score,
+            oracle::name_similarity(query, candidate),
+            "{query:?} in {candidate:?}"
+        );
+        score
+    }
+
+    /// Deterministic pseudo-random numbers (SplitMix64), so that failures can be repeated.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, limit: usize) -> usize {
+            self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+            let mut value = self.0;
+            value = (value ^ value >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            value = (value ^ value >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+            ((value ^ value >> 31) % limit as u64) as usize
+        }
+
+        fn pick<'t>(&mut self, options: &[&'t str]) -> &'t str {
+            options[self.below(options.len())]
+        }
+
+        /// Few distinct parts, so that matches straddling two names are common.
+        fn name(&mut self) -> String {
+            const PARTS: [&str; 30] = [
+                "Data",
+                "base",
+                "Base",
+                "Context",
+                "Con",
+                "text",
+                "Db",
+                "Ctx",
+                "Order",
+                "Service",
+                "I",
+                "A",
+                "a",
+                "b",
+                "ab",
+                "AB",
+                "16",
+                "2",
+                "_",
+                "__",
+                "$",
+                "\u{dc}ber",
+                "pr\u{fc}f",
+                "\u{130}x",
+                "\u{df}",
+                "er",
+                "Ser",
+                "ice",
+                "aaa",
+                "xX",
+            ];
+            let mut name = String::new();
+            for _ in 0..1 + self.below(4) {
+                name.push_str(self.pick(&PARTS));
+            }
+            if self.below(60) == 0 {
+                name = name.repeat(90);
+            }
+            name
+        }
+
+        fn query(&mut self) -> String {
+            let mut characters = self.name().chars().collect::<Vec<_>>();
+            if self.below(2) == 0 {
+                characters.extend(self.name().chars());
+            }
+            for _ in 0..self.below(3) {
+                let position = self.below(characters.len());
+                match self.below(3) {
+                    0 if characters.len() > 1 => {
+                        characters.remove(position);
+                    }
+                    1 if position > 0 => characters.swap(position - 1, position),
+                    _ => characters.insert(position, 'e'),
+                }
+            }
+            if self.below(3) == 0
+                || !characters
+                    .iter()
+                    .any(|character| character.is_alphanumeric())
+            {
+                characters.push(['a', 'e', '1'][self.below(3)]);
+            }
+            characters[self.below(characters.len().min(3))..]
+                .iter()
+                .collect()
+        }
+
+        /// Symbols of one file as the parser would report them.
+        fn symbols(&mut self) -> Vec<Symbol> {
+            let separator = self.pick(&[".", ".", "::"]);
+            let mut symbols = Vec::new();
+            let mut line = 1;
+            let mut namespace: Option<String> = None;
+            let mut open: Vec<String> = Vec::new();
+            for _ in 0..self.below(14) {
+                line += self.below(4);
+                if self.below(5) == 0 && open.is_empty() {
+                    let mut name = self.name();
+                    if let Some(outer) = namespace.as_ref().filter(|_| self.below(2) == 0) {
+                        name = format!("{outer}.{name}");
+                    }
+                    symbols.push(Symbol {
+                        start_line: line,
+                        end_line: line + self.below(30),
+                        ..symbol(&name, &name, "namespace")
+                    });
+                    namespace = (self.below(6) > 0).then_some(name);
+                    continue;
+                }
+                open.truncate(open.len() - self.below(open.len() + 1));
+                let name = match open.last() {
+                    Some(parent) if self.below(4) == 0 => parent.clone(),
+                    _ => self.name(),
+                };
+                let mut parts = Vec::from_iter(namespace.clone());
+                parts.extend(open.iter().cloned());
+                parts.push(name.clone());
+                symbols.push(Symbol {
+                    qualified_name: parts.join(separator),
+                    namespace: namespace.clone(),
+                    parent: open.last().cloned(),
+                    start_line: line,
+                    end_line: line + self.below(9),
+                    ..symbol(&name, &name, self.pick(&["class", "method", "property"]))
+                });
+                if self.below(3) > 0 {
+                    open.push(name);
+                }
+            }
+            symbols
+        }
+    }
 
     #[test]
-    fn proximity_prefers_nearby_directories_without_penalizing_deep_unrelated_ones() {
-        let from = Path::new("/code/shop/api");
-        let inside = proximity(from, Path::new("/code/shop/api/db/context.cs"));
-        let nearer = proximity(from, Path::new("/code/shop/api/context.cs"));
-        let outside = proximity(from, Path::new("/code/other/db/context.cs"));
-        let deeply_outside = proximity(from, Path::new("/code/other/a/b/c/d/context.cs"));
+    fn scores_equal_the_reference_for_random_names() {
+        let mut random = Random(1);
+        for _ in 0..6_000 {
+            let candidate = random.name() + &random.name();
+            name_similarity(&random.query(), &candidate);
+            // Near misses exercise the typo band, which random pairs rarely reach.
+            let mut typo = candidate.chars().collect::<Vec<_>>();
+            for _ in 0..1 + random.below(3) {
+                let position = random.below(typo.len());
+                let other = random.below(typo.len());
+                match random.below(3) {
+                    0 => typo[position] = 'q',
+                    1 if typo.len() > 1 => {
+                        typo.remove(position);
+                    }
+                    _ => typo.swap(position, other.min(position + 1)),
+                }
+            }
+            let typo = typo.into_iter().collect::<String>();
+            if typo.chars().any(char::is_alphanumeric) {
+                name_similarity(&typo, &candidate);
+            }
+        }
+    }
 
-        assert_eq!(nearer.0, inside.0);
-        assert!(nearer.1 < inside.1, "closer inside the origin wins");
-        assert!(inside.0 > outside.0, "sharing more of the origin wins");
-        // Unrelated results compare equal, so later tie-breakers decide instead of path depth.
-        assert_eq!(outside, deeply_outside);
+    #[test]
+    fn results_equal_the_reference_for_random_indexes() {
+        let mut matching = 0;
+        for seed in 0..40 {
+            let mut random = Random(seed);
+            let mut files: Files = Vec::new();
+            for repository in ["/code/a", "/code/a-b", "/code/a/nested", "/code/c"] {
+                let repository = StoredRepository {
+                    root: repository.to_owned(),
+                    remote: Some("git@github.com:acme/shop.git".to_owned()),
+                    branch: Some("main".to_owned()),
+                    revision: "abc".to_owned(),
+                    ..StoredRepository::default()
+                };
+                for file in 0..random.below(12) {
+                    let directory = random.pick(&["", "src/", "src/tests/", "a.b/", "a/"]);
+                    let suffix = random.pick(&["", "Test", "\u{e4}"]);
+                    let symbols = match files.last() {
+                        // Identical files share their symbols in the index.
+                        Some((_, _, symbols)) if random.below(4) == 0 => symbols.clone(),
+                        _ => random.symbols(),
+                    };
+                    let path = format!("{directory}File{file}{suffix}.cs");
+                    files.push((repository.clone(), path, symbols));
+                }
+            }
+            let index = if random.below(2) == 0 {
+                build(&files)
+            } else {
+                // Arrive at the same files by two updates.
+                let mut index = None;
+                for _ in 0..2 {
+                    let mut others = files.clone();
+                    others.retain(|_| random.below(5) > 0);
+                    for (_, _, symbols) in &mut others {
+                        if random.below(3) == 0 {
+                            *symbols = random.symbols();
+                        }
+                    }
+                    index = Some(build_from(&others, index));
+                }
+                build_from(&files, index)
+            };
+            files.sort_by_key(|(repository, path, _)| Path::new(&repository.root).join(path));
+            for _ in 0..30 {
+                let query = (0..1 + random.below(3))
+                    .map(|_| random.query())
+                    .collect::<Vec<_>>();
+                let from = random.pick(&["/code", "/code/a/src", "/code/c", "/", "/code/a/nested"]);
+                let options = SearchOptions {
+                    path_filter: [None, None, Some("^src/"), Some("Test")][random.below(4)],
+                    symbol_kind: [None, None, Some("method"), Some("namespace")][random.below(4)],
+                    collapse: [Collapse::None, Collapse::Type, Collapse::Repository]
+                        [random.below(3)],
+                    ..SearchOptions::new(Path::new(from), [1, 2, 7, 1000][random.below(4)])
+                };
+                if query_terms(&query).is_err() {
+                    continue;
+                }
+                let expected = oracle::search(&files, &query, options);
+                matching += usize::from(!expected.is_empty());
+                for exhaustive in [false, true] {
+                    let found = search_index(&index, &query, options, exhaustive).unwrap();
+                    let rows = |results: &[CollapsedResult]| {
+                        let rows = results.iter().map(|result| format!("{result:?}"));
+                        rows.collect::<Vec<_>>()
+                    };
+                    let (found, expected) = (rows(&found), rows(&expected));
+                    let differs = (0..found.len().max(expected.len()))
+                        .find(|row| found.get(*row) != expected.get(*row));
+                    if let Some(row) = differs {
+                        panic!(
+                            "seed {seed}, exhaustive {exhaustive}, {query:?}, {options:?}, row \
+                             {row}:\n{:?}\n{:?}",
+                            found.get(row),
+                            expected.get(row)
+                        );
+                    }
+                }
+            }
+        }
+        assert!(matching > 400, "only {matching} queries matched anything");
+    }
+
+    #[test]
+    fn names_without_letters_leave_the_scope_as_an_exact_match() {
+        let repository = StoredRepository::default();
+        let symbols = vec![
+            symbol("Acme", "Acme", "namespace"),
+            symbol("__", "Acme.__", "class"),
+        ];
+        let index = build(&vec![(repository, "a.cs".to_owned(), symbols)]);
+        let options = SearchOptions::new(Path::new("/work"), 10);
+        for exhaustive in [false, true] {
+            let results = search_index(&index, &["acme".to_owned()], options, exhaustive).unwrap();
+            let scores = results.iter().map(|result| {
+                let result = &result.representative;
+                (result.name.as_str(), match_tier(result.match_score))
+            });
+            assert!(scores.eq([("Acme", "exact"), ("__", "exact")]));
+        }
+    }
+
+    #[test]
+    fn long_queries_are_searched_without_tables() {
+        let index = search_fixture();
+        let query = vec!["Widget".to_owned(); 40];
+        let results =
+            collapsed_search(&index, &query, SearchOptions::new(Path::new("/work"), 1)).unwrap();
+        assert_eq!(results[0].representative.name, "Widget");
     }
 
     #[test]
@@ -677,16 +638,6 @@ mod tests {
         assert!(boundary_substring > ordinary_substring);
         assert!(ordinary_substring > abbreviation);
         assert!(abbreviation > typo);
-    }
-
-    #[test]
-    fn test_paths_are_recognized_without_flagging_similar_names() {
-        assert!(is_test_path("tests/OrderApi.Tests/OrderDownloaderTests.cs"));
-        assert!(is_test_path("src/Common/PriceUploaderTest.cs"));
-        assert!(is_test_path("src/search/index_test.rs"));
-        assert!(is_test_path("src/app/order.spec.ts"));
-        assert!(!is_test_path("src/Common/LatestPrices.cs"));
-        assert!(!is_test_path("src/Common/TestContainerFactory.cs"));
     }
 
     #[test]
@@ -775,10 +726,10 @@ mod tests {
 
     #[test]
     fn zero_limit_returns_no_results() {
-        let connection = Connection::open_in_memory().unwrap();
+        let index = search_fixture();
         assert!(
             collapsed_search(
-                &connection,
+                &index,
                 &["Anything".to_owned()],
                 SearchOptions {
                     ..SearchOptions::new(Path::new("/code"), 0)
@@ -791,9 +742,9 @@ mod tests {
 
     #[test]
     fn multi_term_ranking_is_order_independent_and_keeps_partial_matches() {
-        let connection = search_fixture();
+        let index = search_fixture();
         let forward = collapsed_search(
-            &connection,
+            &index,
             &["Acme".to_owned(), "Widget".to_owned()],
             SearchOptions {
                 symbol_kind: Some("class"),
@@ -802,7 +753,7 @@ mod tests {
         )
         .unwrap();
         let reverse = collapsed_search(
-            &connection,
+            &index,
             &["Widget".to_owned(), "Acme".to_owned()],
             SearchOptions {
                 symbol_kind: Some("class"),
@@ -825,7 +776,7 @@ mod tests {
         assert_eq!(forward_names.last(), Some(&"AcmeOnly"));
 
         let short_exact = collapsed_search(
-            &connection,
+            &index,
             &["Widget".to_owned()],
             SearchOptions {
                 symbol_kind: Some("class"),
@@ -837,60 +788,80 @@ mod tests {
         assert_eq!(short_exact[1].representative.name, "Tools");
     }
 
-    fn search_fixture() -> Connection {
-        let connection = Connection::open_in_memory().unwrap();
-        connection
-            .execute_batch(
-                "CREATE TABLE repositories (
-                     id INTEGER PRIMARY KEY,
-                     root TEXT NOT NULL,
-                     remote TEXT,
-                     revision TEXT NOT NULL,
-                     branch TEXT,
-                     origin_branch TEXT,
-                     current_branch TEXT,
-                     last_fetch_at INTEGER
-                 );
-                 CREATE TABLE files (
-                     id INTEGER PRIMARY KEY,
-                     repository_id INTEGER NOT NULL,
-                     path TEXT NOT NULL
-                 );
-                 CREATE TABLE symbols (
-                     file_id INTEGER NOT NULL,
-                     name TEXT NOT NULL,
-                     qualified_name TEXT NOT NULL,
-                     kind TEXT NOT NULL,
-                     parent TEXT,
-                     namespace TEXT,
-                     start_line INTEGER NOT NULL,
-                     end_line INTEGER NOT NULL
-                 );
-                 INSERT INTO repositories(id, root, revision)
-                     VALUES (1, '/work/repo', 'abc123');",
-            )
-            .unwrap();
-        for (id, name, qualified_name) in [
-            (1, "Widget", "Acme.Tools.Widget"),
-            (2, "Tools", "Acme.Widget.Tools"),
-            (3, "AcmeOnly", "AcmeOnly"),
-        ] {
-            connection
-                .execute(
-                    "INSERT INTO files(id, repository_id, path) VALUES (?1, 1, ?2)",
-                    rusqlite::params![id, format!("src/{name}.cs")],
-                )
-                .unwrap();
-            connection
-                .execute(
-                    "INSERT INTO symbols(
-                         file_id, name, qualified_name, kind, start_line, end_line
-                     ) VALUES (?1, ?2, ?3, 'class', 1, 1)",
-                    rusqlite::params![id, name, qualified_name],
-                )
-                .unwrap();
+    fn symbol(name: &str, qualified_name: &str, kind: &str) -> Symbol {
+        Symbol {
+            name: name.to_owned(),
+            qualified_name: qualified_name.to_owned(),
+            kind: kind.to_owned(),
+            namespace: qualified_name
+                .strip_suffix(name)
+                .and_then(|scope| scope.strip_suffix('.'))
+                .map(str::to_owned),
+            parent: None,
+            start_line: 1,
+            end_line: 1,
         }
-        connection
+    }
+
+    type Files = Vec<(StoredRepository, String, Vec<Symbol>)>;
+
+    fn build(files: &Files) -> Index {
+        build_from(files, None)
+    }
+
+    fn build_from(files: &Files, previous: Option<Index>) -> Index {
+        let directory = tempfile::TempDir::new().unwrap();
+        let path = directory.path().join("index.sqlite");
+        let mut repositories: Vec<StoredRepository> = Vec::new();
+        let mut entries = Vec::new();
+        for (number, (repository, path, symbols)) in files.iter().enumerate() {
+            let known = repositories.iter().position(|other| other == repository);
+            let position = known.unwrap_or(repositories.len());
+            if known.is_none() {
+                repositories.push(repository.clone());
+            }
+            entries.push(SourceEntry {
+                repository: position as u32,
+                number: number as u32,
+                path,
+                stamp: content_stamp(format!("{symbols:?}").as_bytes()),
+            });
+        }
+        let stamps = entries.iter().map(|entry| entry.stamp).collect::<Vec<_>>();
+        let builder = IndexBuilder::new(repositories, entries, previous);
+        builder.missing().for_each(|file| {
+            let (_, number) = builder.source(file);
+            let (_, _, symbols) = &files[number as usize];
+            builder
+                .add_symbols(file, stamps[number as usize], symbols)
+                .unwrap();
+        });
+        let index = builder.complete().unwrap();
+        index.write(&path, &IndexMetadata::default()).unwrap();
+        Index::open(&path).unwrap()
+    }
+
+    fn search_fixture() -> Index {
+        let repository = StoredRepository {
+            root: "/work/repo".to_owned(),
+            revision: "abc123".to_owned(),
+            ..StoredRepository::default()
+        };
+        build(
+            &[
+                ("Widget", "Acme.Tools.Widget"),
+                ("Tools", "Acme.Widget.Tools"),
+                ("AcmeOnly", "AcmeOnly"),
+            ]
+            .map(|(name, qualified_name)| {
+                (
+                    repository.clone(),
+                    format!("src/{name}.cs"),
+                    vec![symbol(name, qualified_name, "class")],
+                )
+            })
+            .to_vec(),
+        )
     }
 
     #[test]
@@ -960,12 +931,12 @@ mod tests {
 
     #[test]
     fn tiers_survive_the_qualified_discount_and_multi_term_averaging() {
-        let connection = search_fixture();
+        let index = search_fixture();
 
         // An exact qualified-name hit is scored 9900 for ranking; the tier must
         // still call it exact rather than demoting it a band.
         let qualified = collapsed_search(
-            &connection,
+            &index,
             &["Acme.Tools.Widget".to_owned()],
             SearchOptions {
                 ..SearchOptions::new(Path::new("/work"), 10)
@@ -976,7 +947,7 @@ mod tests {
 
         // One exact term averaged with a term nothing covers must not read as a typo.
         let partial = collapsed_search(
-            &connection,
+            &index,
             &["Widget".to_owned(), "Zzzqqqxyz".to_owned()],
             SearchOptions {
                 ..SearchOptions::new(Path::new("/work"), 10)

@@ -5,7 +5,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use cfind::index::open_database;
+use cfind::index::{Index, set_created_at};
 use tempfile::TempDir;
 
 #[test]
@@ -208,7 +208,7 @@ fn search_creates_a_missing_index_and_then_returns_results() {
         "{stdout}"
     );
     assert!(stderr.contains("No index found."), "{stderr}");
-    assert!(stderr.contains("Creating SQLite index at"), "{stderr}");
+    assert!(stderr.contains("Creating index at"), "{stderr}");
     assert!(stderr.contains("Indexing"), "{stderr}");
     assert!(stderr.contains("Indexed 1 symbols"), "{stderr}");
     assert!(
@@ -315,23 +315,42 @@ fn language_configuration_change_rebuilds_the_index() {
     assert!(output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("Index configuration changed"), "{stderr}");
-    let database = open_database(&index_path).unwrap();
-    let languages: String = database
-        .query_row(
-            "SELECT value FROM index_metadata WHERE key = 'languages'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(languages, "rust");
-    let csharp_files: usize = database
-        .query_row(
-            "SELECT COUNT(*) FROM files WHERE language = 'csharp'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(csharp_files, 0);
+    let index = Index::open(&index_path).unwrap();
+    assert_eq!(index.file_count(), 1);
+    assert_eq!(index.kinds(), ["struct"]);
+}
+
+#[test]
+fn a_file_that_is_no_index_is_not_replaced() {
+    let temporary = TempDir::new().unwrap();
+    let workspace = temporary.path().join("workspace");
+    run_git(temporary.path(), &["init", workspace.to_str().unwrap()]);
+    fs::write(workspace.join("lib.rs"), "pub struct Kept;\n").unwrap();
+    run_git(&workspace, &["add", "lib.rs"]);
+    let index_path = temporary.path().join("notes.txt");
+
+    for argument in ["Kept", "--index", "--status"] {
+        fs::write(&index_path, "my notes").unwrap();
+        let output = cfind_command(&workspace, &index_path)
+            .arg(argument)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("is not a cfind index"), "{stderr}");
+        assert!(!stderr.contains("rebuilding"), "{stderr}");
+        assert_eq!(fs::read(&index_path).unwrap(), b"my notes");
+    }
+
+    // The database of an older version, and what a crash can leave.
+    for replaceable in [&b"SQLite format 3\0..."[..], b"", &[0; 100]] {
+        fs::write(&index_path, replaceable).unwrap();
+        let output = cfind_command(&workspace, &index_path)
+            .arg("Kept")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
 }
 
 #[test]
@@ -350,14 +369,11 @@ fn index_format_change_rebuilds_before_searching() {
         .output()
         .unwrap();
     assert!(output.status.success());
-    let database = open_database(&index_path).unwrap();
-    database
-        .execute(
-            "UPDATE index_metadata SET value = '7' WHERE key = 'version'",
-            [],
-        )
-        .unwrap();
-    drop(database);
+    // The four bytes after the magic number hold the format version.
+    let current = fs::read(&index_path).unwrap();
+    let mut old = current.clone();
+    old[8..12].copy_from_slice(&7_u32.to_le_bytes());
+    fs::write(&index_path, old).unwrap();
 
     let output = cfind_command(&workspace, &index_path)
         .arg("FormatSymbol")
@@ -370,15 +386,46 @@ fn index_format_change_rebuilds_before_searching() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let database = open_database(&index_path).unwrap();
-    let version: String = database
-        .query_row(
-            "SELECT value FROM index_metadata WHERE key = 'version'",
-            [],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert_eq!(version, "12");
+    assert_eq!(fs::read(&index_path).unwrap()[..12], current[..12]);
+}
+
+#[test]
+fn unusable_index_files_are_rebuilt() {
+    let temporary = TempDir::new().unwrap();
+    let workspace = temporary.path().join("workspace");
+    let index_path = temporary.path().join("indexes/workspace.sqlite");
+    fs::create_dir_all(workspace.join("src")).unwrap();
+    run_git(temporary.path(), &["init", workspace.to_str().unwrap()]);
+    fs::write(workspace.join("src/lib.rs"), "pub struct SturdySymbol;\n").unwrap();
+    run_git(&workspace, &["add", "src/lib.rs"]);
+    let search = || {
+        cfind_command(&workspace, &index_path)
+            .arg("SturdySymbol")
+            .output()
+            .unwrap()
+    };
+    let expected = search();
+    assert!(expected.status.success());
+    let intact = fs::read(&index_path).unwrap();
+
+    let mut damaged_names = intact.clone();
+    let header = u32::from_le_bytes(intact[12..16].try_into().unwrap()) as usize;
+    damaged_names[16 + header + 12] ^= 0xff;
+    let old_database = [b"SQLite format 3\0".as_slice(), &[0; 4096]].concat();
+    for unusable in [
+        Vec::new(),
+        intact[..10].to_vec(),
+        intact[..intact.len() - 1].to_vec(),
+        old_database,
+        damaged_names,
+    ] {
+        fs::write(&index_path, unusable).unwrap();
+        let output = search();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert!(stderr.contains("rebuilding"), "{stderr}");
+        assert_eq!(output.stdout, expected.stdout);
+    }
 }
 
 #[test]
@@ -1347,7 +1394,11 @@ fn deeply_nested_expression(operand: &str) -> String {
 
 fn deeply_nested_script() -> String {
     let expression = deeply_nested_expression("\"a\"");
-    format!("function DeepBefore() {{ const s = {expression}; }}\nfunction DeepAfter() {{ }}\n")
+    // Without usual lines, this would be left out as minified.
+    let usual_lines = "run();\n".repeat(100);
+    format!(
+        "function DeepBefore() {{ const s = {expression}; }}\nfunction DeepAfter() {{ }}\n{usual_lines}"
+    )
 }
 
 /// Expects `source` to declare `DeepBefore` on line 1, holding the nested
@@ -1369,16 +1420,20 @@ fn assert_deeply_nested_source_is_indexed(extension: &str, source: &str, kind: &
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{}: {stderr}", output.status);
 
-    let database = open_database(&index_path).unwrap();
-    let symbols = database
-        .prepare(
-            "SELECT qualified_name, kind, start_line FROM symbols
-             WHERE name LIKE 'Deep%' ORDER BY id",
-        )
+    let mut symbols = Vec::new();
+    Index::open(&index_path)
         .unwrap()
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
-        .unwrap()
-        .collect::<rusqlite::Result<Vec<(String, String, usize)>>>()
+        .for_each_file(|_, _, found| {
+            symbols.extend(
+                found
+                    .iter()
+                    .filter(|symbol| symbol.name.starts_with("Deep"))
+                    .map(|symbol| {
+                        let name = symbol.qualified_name.clone();
+                        (name, symbol.kind.clone(), symbol.start_line)
+                    }),
+            );
+        })
         .unwrap();
     assert_eq!(
         symbols,
@@ -1393,6 +1448,11 @@ fn cfind_command(workspace: &Path, index_path: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_cfind"));
     command
         .current_dir(workspace)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .env("CFIND_ROOT", workspace)
         .env("CFIND_INDEX", index_path)
         .env_remove("CFIND_STALE_AFTER_HOURS");
@@ -1405,17 +1465,16 @@ fn set_index_creation_age(index_path: &Path, age_seconds: u64) {
         .unwrap()
         .as_secs()
         - age_seconds;
-    let database = open_database(index_path).unwrap();
-    database
-        .execute(
-            "UPDATE index_metadata SET value = ?1 WHERE key = 'created_at'",
-            [created_at],
-        )
-        .unwrap();
+    set_created_at(index_path, created_at).unwrap();
 }
 
 fn run_git(directory: &Path, arguments: &[&str]) {
     let output = Command::new("git")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
         .arg("-C")
         .arg(directory)
         .args(arguments)

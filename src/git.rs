@@ -1,19 +1,32 @@
+pub(crate) mod config_file;
+pub(crate) mod index_file;
+pub(crate) mod native;
+pub(crate) mod subprocess;
+
 use std::{
-    collections::HashSet,
-    ffi::OsStr,
     fs,
     path::{Path, PathBuf},
     process::Command,
     time::UNIX_EPOCH,
 };
 
-use anyhow::{Context, Result, bail};
-use rayon::prelude::*;
-use walkdir::WalkDir;
+use anyhow::{Result, bail};
 
 use crate::config::SupportedLanguage;
 
-#[derive(Debug, Clone)]
+/// Tests must not depend on the configuration of whoever runs them.
+pub(crate) fn git_command() -> Command {
+    #[cfg_attr(not(test), expect(unused_mut))]
+    let mut command = Command::new("git");
+    #[cfg(test)]
+    command.env("GIT_CONFIG_NOSYSTEM", "1").env(
+        "GIT_CONFIG_GLOBAL",
+        if cfg!(windows) { "NUL" } else { "/dev/null" },
+    );
+    command
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {
     pub root: PathBuf,
     pub remote: Option<String>,
@@ -22,183 +35,11 @@ pub struct Repository {
     pub origin_branch: Option<String>,
     pub current_branch: Option<String>,
     pub last_fetch_at: Option<u64>,
+    /// Set when the Git data can be read without the `git` command.
+    pub(crate) location: Option<native::Location>,
 }
 
-#[derive(Debug, Clone)]
-pub struct TrackedFile {
-    pub path: String,
-}
-
-/// Build output and dependency directories hold no repositories worth
-/// indexing, and descending into them dominates discovery time.
-const PRUNED_DIRECTORIES: [&str; 4] = ["node_modules", "obj", "bin", "target"];
-
-/// Collects repository roots by spotting `.git` entries; stat-ing every walked
-/// path instead would cost half a million extra syscalls.
-fn repository_roots(root: &Path) -> Result<HashSet<PathBuf>> {
-    let mut roots = HashSet::new();
-    // Sorted traversal makes `.git` arrive before the pruned siblings below it.
-    let mut walk = WalkDir::new(root)
-        .follow_links(false)
-        .sort_by_file_name()
-        .into_iter();
-    while let Some(entry) = walk.next() {
-        let entry = entry
-            .with_context(|| format!("could not inspect repositories under {}", root.display()))?;
-        let is_directory = entry.file_type().is_dir();
-        if entry.file_name() == OsStr::new(".git") {
-            if let Some(parent) = entry.path().parent() {
-                roots.insert(parent.to_path_buf());
-            }
-            if is_directory {
-                walk.skip_current_dir();
-            }
-            continue;
-        }
-        if is_directory
-            && PRUNED_DIRECTORIES.contains(&entry.file_name().to_string_lossy().as_ref())
-            && entry
-                .path()
-                .ancestors()
-                .skip(1)
-                .any(|ancestor| roots.contains(ancestor))
-        {
-            walk.skip_current_dir();
-        }
-    }
-    Ok(roots)
-}
-
-pub fn discover_repositories(root: &Path) -> Result<Vec<Repository>> {
-    let mut roots = repository_roots(root)?;
-
-    if let Ok(top) = git_output(root, &["rev-parse", "--show-toplevel"]) {
-        let top = PathBuf::from(top.trim());
-        if top.starts_with(root) || root.starts_with(&top) {
-            roots.insert(top);
-        }
-    }
-
-    // Each repository costs half a dozen git subprocesses; run them concurrently.
-    let mut repositories = roots
-        .into_par_iter()
-        .filter_map(|repo_root| {
-            let revision = match git_output(&repo_root, &["rev-parse", "--verify", "HEAD"]) {
-                Ok(revision) => revision.trim().to_owned(),
-                Err(_) if git_output(&repo_root, &["symbolic-ref", "-q", "HEAD"]).is_ok() => {
-                    // A repository can have an index and staged files before its
-                    // first commit. There is no revision for remote links yet.
-                    String::new()
-                }
-                Err(error) => {
-                    // Ignore stray .git markers, but preserve the HEAD error for
-                    // repositories whose Git directory is otherwise valid.
-                    if git_output(&repo_root, &["rev-parse", "--git-dir"]).is_err() {
-                        return None;
-                    }
-                    return Some(Err(error).with_context(|| {
-                        format!("could not read HEAD for {}", repo_root.display())
-                    }));
-                }
-            };
-            let remote = git_output(&repo_root, &["remote", "get-url", "origin"])
-                .ok()
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty());
-            let origin_branch = origin_branch(&repo_root);
-            let tracked_branch = origin_branch
-                .is_none()
-                .then(|| tracked_branch(&repo_root))
-                .flatten();
-            let current_branch = current_branch_name(&repo_root);
-            let branch = origin_branch
-                .clone()
-                .or(tracked_branch)
-                .or_else(|| current_branch.clone());
-            let last_fetch_at = last_fetch_at(&repo_root);
-            Some(Ok(Repository {
-                root: repo_root,
-                remote,
-                revision,
-                branch,
-                origin_branch,
-                current_branch,
-                last_fetch_at,
-            }))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    repositories.sort_by(|left, right| left.root.cmp(&right.root));
-    Ok(repositories)
-}
-
-fn origin_branch(repository: &Path) -> Option<String> {
-    let origin_head = git_output(
-        repository,
-        &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"],
-    )
-    .ok()
-    .and_then(|branch| branch.trim().strip_prefix("origin/").map(str::to_owned));
-    if origin_head.is_some() {
-        return origin_head;
-    }
-
-    git_output(
-        repository,
-        &[
-            "for-each-ref",
-            "--format=%(refname:short)",
-            "refs/remotes/origin/main",
-            "refs/remotes/origin/master",
-        ],
-    )
-    .ok()
-    .and_then(|branches| {
-        branches
-            .lines()
-            .next()
-            .and_then(|branch| branch.strip_prefix("origin/"))
-            .map(str::to_owned)
-    })
-}
-
-fn tracked_branch(repository: &Path) -> Option<String> {
-    git_output(
-        repository,
-        &[
-            "rev-parse",
-            "--abbrev-ref",
-            "--symbolic-full-name",
-            "@{upstream}",
-        ],
-    )
-    .ok()
-    .and_then(|branch| branch.trim().strip_prefix("origin/").map(str::to_owned))
-}
-
-fn current_branch_name(repository: &Path) -> Option<String> {
-    git_output(repository, &["symbolic-ref", "--short", "HEAD"])
-        .ok()
-        .map(|branch| branch.trim().to_owned())
-        .filter(|branch| !branch.is_empty())
-}
-
-fn last_fetch_at(repository: &Path) -> Option<u64> {
-    git_metadata_time(repository, "FETCH_HEAD")
-        // A clone creates the cached origin refs without creating FETCH_HEAD.
-        // origin/HEAD's timestamp is therefore the best local clone-time
-        // fallback until the first explicit fetch.
-        .or_else(|| git_metadata_time(repository, "refs/remotes/origin/HEAD"))
-}
-
-fn git_metadata_time(repository: &Path, git_path: &str) -> Option<u64> {
-    let path = git_output(repository, &["rev-parse", "--git-path", git_path])
-        .ok()
-        .map(|path| PathBuf::from(path.trim()))?;
-    let path = if path.is_absolute() {
-        path
-    } else {
-        repository.join(path)
-    };
+fn modified_seconds(path: &Path) -> Option<u64> {
     fs::metadata(path)
         .ok()?
         .modified()
@@ -208,43 +49,10 @@ fn git_metadata_time(repository: &Path, git_path: &str) -> Option<u64> {
         .map(|duration| duration.as_secs())
 }
 
-pub fn tracked_files(repository: &Repository) -> Result<Vec<TrackedFile>> {
-    let deleted_paths = git_output_bytes(&repository.root, &["ls-files", "--deleted", "-z"])?
-        .split(|byte| *byte == 0)
-        .filter(|path| !path.is_empty())
-        .map(|path| git_path(path, &repository.root))
-        .filter_map(Result::transpose)
-        .collect::<Result<HashSet<_>>>()?;
-    let output = git_output_bytes(&repository.root, &["ls-files", "-s", "-z"])?;
-    let mut files = Vec::new();
-    for entry in output
-        .split(|byte| *byte == 0)
-        .filter(|entry| !entry.is_empty())
-    {
-        let Some(separator) = entry.iter().position(|byte| *byte == b'\t') else {
-            continue;
-        };
-        let metadata = std::str::from_utf8(&entry[..separator])
-            .context("git ls-files returned non-UTF-8 metadata")?;
-        let Some(path) = git_path(&entry[separator + 1..], &repository.root)? else {
-            continue;
-        };
-        let mut fields = metadata.split_whitespace();
-        let _mode = fields.next();
-        let Some(_blob_id) = fields.next() else {
-            continue;
-        };
-        let stage = fields.next().unwrap_or("0");
-        if stage == "0" && !deleted_paths.contains(&path) {
-            files.push(TrackedFile { path });
-        }
-    }
-    Ok(files)
-}
-
-fn git_path(path: &[u8], repository: &Path) -> Result<Option<String>> {
+/// `None` for an unreadable name of a file that would not be indexed anyway.
+pub(crate) fn git_path<'a>(path: &'a [u8], repository: &Path) -> Result<Option<&'a str>> {
     match std::str::from_utf8(path) {
-        Ok(path) => Ok(Some(path.to_owned())),
+        Ok(path) => Ok(Some(path)),
         Err(_) if has_supported_source_extension(path) => bail!(
             "tracked source path is not valid UTF-8 in {}; cfind cannot index it",
             repository.display()
@@ -368,28 +176,6 @@ fn percent_encode_segment(segment: &str) -> String {
         }
     }
     encoded
-}
-
-fn git_output(repository: &Path, args: &[&str]) -> Result<String> {
-    String::from_utf8(git_output_bytes(repository, args)?).context("Git returned non-UTF-8 output")
-}
-
-fn git_output_bytes(repository: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(repository)
-        .args(args)
-        .output()
-        .with_context(|| format!("could not execute git in {}", repository.display()))?;
-    if !output.status.success() {
-        bail!(
-            "git {} failed in {}: {}",
-            args.join(" "),
-            repository.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        );
-    }
-    Ok(output.stdout)
 }
 
 #[cfg(test)]
