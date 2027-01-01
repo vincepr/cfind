@@ -39,16 +39,22 @@ pub fn read_ahead<I: Copy + Send + Sync, T: Send>(
         // Dropping the receiver, here or while unwinding, is what ends the readers early.
         let (sender, receiver) = sync_channel(THREADS);
         let receiver = Mutex::new(Some(receiver));
+        let mut readers = 0;
         for _ in 0..THREADS.min(groups.len()) {
             let (sender, next) = (sender.clone(), &next);
-            scope.spawn(move || {
+            let read_groups = move || {
                 while let Some(group) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let loaded = group.iter().map(|item| (*item, read(*item)));
                     if sender.send(loaded.collect::<Vec<_>>()).is_err() {
                         return;
                     }
                 }
-            });
+            };
+            // Containers can limit the number of threads, and fewer readers are enough.
+            match thread::Builder::new().spawn_scoped(scope, read_groups) {
+                Ok(_) => readers += 1,
+                Err(_) => break,
+            }
         }
         drop(sender);
         let receive = || {
@@ -60,6 +66,13 @@ pub fn read_ahead<I: Copy + Send + Sync, T: Send>(
             while let Some(loaded) = receive() {
                 for (item, content) in loaded {
                     process(item, content)?;
+                }
+            }
+            if readers == 0 {
+                while let Some(group) = groups.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    group
+                        .iter()
+                        .try_for_each(|item| process(*item, read(*item)))?;
                 }
             }
             Ok(())

@@ -6,12 +6,25 @@ pub(crate) mod subprocess;
 use std::{
     fs,
     path::{Path, PathBuf},
+    process::Command,
     time::UNIX_EPOCH,
 };
 
 use anyhow::{Result, bail};
 
 use crate::config::SupportedLanguage;
+
+/// Tests must not depend on the configuration of whoever runs them.
+pub(crate) fn git_command() -> Command {
+    #[cfg_attr(not(test), expect(unused_mut))]
+    let mut command = Command::new("git");
+    #[cfg(test)]
+    command.env("GIT_CONFIG_NOSYSTEM", "1").env(
+        "GIT_CONFIG_GLOBAL",
+        if cfg!(windows) { "NUL" } else { "/dev/null" },
+    );
+    command
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repository {

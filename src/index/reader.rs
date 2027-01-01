@@ -1,9 +1,14 @@
 //! Opens an index and hands out its chunks. Opening reads only the header; chunks are read when a
 //! caller needs them, from as many threads as it likes.
 
-use std::{collections::HashMap, fs::File, io, path::Path};
+use std::{
+    collections::HashMap,
+    fs::{self, File},
+    io::{self, Read},
+    path::Path,
+};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 
 use super::format::{
@@ -12,6 +17,9 @@ use super::format::{
     Section, StoredRepository, StringChunk, SymbolColumns, decompress,
 };
 use crate::Symbol;
+
+/// Starts an index written by cfind 0.3 or older, which was an SQLite database.
+const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 
 /// A header is a few hundred bytes per repository; this only bounds damaged files.
 const MAX_HEADER_LENGTH: usize = 256 << 20;
@@ -234,21 +242,6 @@ impl Index {
     /// are not used any more take up space, and new ones are not stored as compactly.
     pub(super) fn has_drifted(&self) -> bool {
         self.header.drift > self.header.blobs as u64 / 4 + 1024
-    }
-
-    /// Compressed and raw bytes per section, for diagnostics.
-    pub fn section_sizes(&self) -> Vec<(String, usize, usize)> {
-        Section::ALL
-            .iter()
-            .map(|&section| {
-                let chunks = self.chunks(section);
-                (
-                    format!("{section:?}"),
-                    chunks.iter().map(|chunk| chunk.compressed).sum(),
-                    chunks.iter().map(|chunk| chunk.raw).sum(),
-                )
-            })
-            .collect()
     }
 
     pub(crate) fn repository_of(&self, file: u32) -> u32 {
@@ -513,9 +506,7 @@ impl Index {
             kind: self.header.kinds[usize::from(symbol.kind)].clone(),
             namespace,
             start_line: start_line as usize,
-            start_column: 0,
             end_line: end_line as usize,
-            end_column: 0,
             parent,
         })
     }
@@ -542,6 +533,39 @@ impl Names {
 
 fn into_text(bytes: Vec<u8>) -> Decoded<String> {
     String::from_utf8(bytes).map_err(|_| CorruptIndex("text is not UTF-8"))
+}
+
+/// Fails for anything that an index must not replace: what is neither an index, nor the database of
+/// an older version, nor what is left of one after a crash.
+pub(super) fn ensure_replaceable(path: &Path) -> Result<()> {
+    let start = || -> io::Result<Option<Vec<u8>>> {
+        if !fs::metadata(path)?.is_file() {
+            return Ok(None);
+        }
+        let mut start = Vec::new();
+        let file = File::open(path)?;
+        file.take(SQLITE_MAGIC.len() as u64)
+            .read_to_end(&mut start)?;
+        Ok(Some(start))
+    };
+    let is_replaceable = match start() {
+        Ok(Some(start)) => {
+            let begins_with = |magic: &[u8]| start.iter().zip(magic).all(|(a, b)| a == b);
+            begins_with(&MAGIC) || begins_with(SQLITE_MAGIC) || start.iter().all(|byte| *byte == 0)
+        }
+        Ok(None) => false,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+        Err(error) => {
+            return Err(error)
+                .with_context(|| format!("could not read index at {}", path.display()));
+        }
+    };
+    ensure!(
+        is_replaceable,
+        "{} is not a cfind index and will not be replaced; remove it or set CFIND_INDEX to another path",
+        path.display()
+    );
+    Ok(())
 }
 
 const UNREADABLE: CorruptIndex = CorruptIndex("the file cannot be read");

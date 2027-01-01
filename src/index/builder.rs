@@ -45,8 +45,9 @@ pub struct IndexMetadata {
 /// the start of a Git blob id.
 pub type ContentStamp = u64;
 
-/// Stamp for contents read from disk.
-pub fn content_stamp(contents: &[u8]) -> ContentStamp {
+/// Any stamp for contents.
+#[cfg(test)]
+pub(crate) fn content_stamp(contents: &[u8]) -> ContentStamp {
     hash(contents)
 }
 

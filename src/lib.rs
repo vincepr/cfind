@@ -18,9 +18,7 @@ pub struct Symbol {
     pub kind: String,
     pub namespace: Option<String>,
     pub start_line: usize,
-    pub start_column: usize,
     pub end_line: usize,
-    pub end_column: usize,
     pub parent: Option<String>,
 }
 

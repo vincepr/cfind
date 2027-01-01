@@ -36,9 +36,11 @@ pub(crate) fn discover(root: &Path) -> Result<Vec<PathBuf>> {
             .par_iter()
             .with_min_len(16)
             .map(|directory| {
-                visit(directory, directory.path == root).with_context(|| {
-                    format!("could not inspect repositories under {}", root.display())
-                })
+                visit(directory, directory.path == root)
+                    .with_context(|| format!("could not list {}", directory.path.display()))
+                    .with_context(|| {
+                        format!("could not inspect repositories under {}", root.display())
+                    })
             })
             .collect::<Result<Vec<_>>>()?;
         let mut next = Vec::with_capacity(visited.iter().map(|visit| visit.children.len()).sum());

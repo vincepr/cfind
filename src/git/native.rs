@@ -5,13 +5,12 @@
 use std::{
     env, fs, io,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use super::{
     Repository,
     config_file::{self, Entries},
-    modified_seconds, subprocess,
+    git_command, modified_seconds, subprocess,
 };
 
 /// Variables that make Git look somewhere else than in the repository.
@@ -43,6 +42,8 @@ pub(crate) struct Environment {
     /// An `includeIf` could add remote or branch settings to some repositories.
     conditional_remotes: bool,
     owner: Option<u32>,
+    /// Git was told to accept the repositories of other users as well.
+    any_owner: bool,
 }
 
 impl Environment {
@@ -55,10 +56,11 @@ impl Environment {
             return None;
         }
         // Git knows where the system configuration is and follows includes. A
-        // directory that is no repository keeps repository settings out.
-        let output = Command::new("git")
+        // path below a file is never a repository, which keeps repository
+        // settings out. Nobody else can put one there either.
+        let output = git_command()
             .args(["config", "--list", "--show-origin", "-z"])
-            .env("GIT_DIR", env::temp_dir().join("cfind-no-repository"))
+            .env("GIT_DIR", env::current_exe().ok()?.join("no-repository"))
             .output();
         let configuration = match output {
             Ok(output) if output.status.success() => output.stdout,
@@ -78,6 +80,7 @@ impl Environment {
             configuration.push((key, value));
         }
         Some(Self {
+            any_owner: trusts_any_owner(&configuration),
             configuration,
             conditional_remotes,
             owner: current_user(),
@@ -99,8 +102,9 @@ impl Environment {
         } else {
             return None;
         };
-        // Git refuses repositories of other users unless told otherwise.
-        if !self.owns(root) || !self.owns(&git_directory) {
+        // Git refuses repositories of other users unless told otherwise. It
+        // checks the exceptions for single repositories itself.
+        if !self.any_owner && (!self.owns(root) || !self.owns(&git_directory)) {
             return None;
         }
         let common_directory = match read_optional(&git_directory.join("commondir"))? {
@@ -169,6 +173,7 @@ impl Environment {
         self.owner.is_some() && fs::metadata(path).ok().map(|metadata| metadata.uid()) == self.owner
     }
 
+    /// Not checked: the standard library does not know the owner of a file here.
     #[cfg(not(unix))]
     fn owns(&self, _path: &Path) -> bool {
         self.owner.is_none()
@@ -228,6 +233,21 @@ impl Environment {
             None => url.to_owned(),
         }
     }
+}
+
+/// Whether `safe.directory` allows all repositories. An empty value resets it.
+fn trusts_any_owner(configuration: &Entries) -> bool {
+    let mut is_trusted = false;
+    for (key, value) in configuration {
+        if key == "safe.directory" {
+            match value.as_deref() {
+                Some("*") => is_trusted = true,
+                None | Some("") => is_trusted = false,
+                Some(_) => {}
+            }
+        }
+    }
+    is_trusted
 }
 
 /// Checks that nothing in the repository's own configuration changes how its
@@ -489,6 +509,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn repositories_of_others_are_read_only_if_all_are_allowed() {
+        let directory = tempfile::tempdir().unwrap();
+        let output = git_command()
+            .args(["init", "-q"])
+            .arg(directory.path())
+            .output();
+        assert!(output.unwrap().status.success());
+        let environment = |settings: &str| {
+            let configuration = config_file::parse(settings.as_bytes()).unwrap();
+            Environment {
+                any_owner: trusts_any_owner(&configuration),
+                configuration,
+                conditional_remotes: false,
+                owner: Some(u32::MAX - 1),
+            }
+        };
+        let all = "[safe]\ndirectory = /a\ndirectory = *\ndirectory = /b\n";
+        assert!(environment(all).read(directory.path()).is_some());
+        for settings in ["", "[safe]\ndirectory = *\ndirectory =\n"] {
+            assert!(environment(settings).read(directory.path()).is_none());
+        }
+    }
+
+    #[test]
     fn global_settings_rewrite_remotes() {
         let directory = tempfile::tempdir().unwrap();
         let global = "[url \"ssh://git@a/\"]\ninsteadOf = https://a/\n\
@@ -497,6 +541,7 @@ mod tests {
             configuration: config_file::parse(global.as_bytes()).unwrap(),
             conditional_remotes: false,
             owner: None,
+            any_owner: false,
         };
         let location = Location {
             git_directory: directory.path().to_path_buf(),

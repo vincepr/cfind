@@ -29,7 +29,7 @@ use zstd::bulk::Decompressor;
 
 pub(crate) const MAGIC: [u8; 8] = *b"\x89cfindix";
 /// Bump whenever stored data or parser semantics change, so that old indexes are rebuilt.
-pub(crate) const FORMAT_VERSION: u32 = 14;
+pub(crate) const FORMAT_VERSION: u32 = 15;
 pub(crate) const PREAMBLE_LENGTH: usize = 16;
 
 pub(crate) const NAMES_PER_CHUNK: usize = 16 * 1024;
@@ -66,6 +66,7 @@ pub(crate) enum Section {
     Stamps,
 }
 
+#[cfg(test)]
 impl Section {
     pub(crate) const ALL: [Self; 6] = [
         Self::Names,
@@ -273,6 +274,7 @@ impl Header {
         let consistent = files == header.files
             && header.scope_names <= header.sorted_names
             && header.sorted_names <= header.names
+            && header.blobs <= header.files
             && header.names.div_ceil(NAMES_PER_CHUNK) == chunks(Section::Names)
             && header.files.div_ceil(FILES_PER_CHUNK) == chunks(Section::Paths)
             && header.first_blobs.len() == chunks(Section::Symbols)

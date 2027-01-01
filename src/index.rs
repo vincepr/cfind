@@ -12,11 +12,12 @@ mod reader;
 mod record;
 mod update;
 
-pub use builder::{
-    CompleteIndex, ContentStamp, IndexBuilder, IndexMetadata, SourceEntry, content_stamp,
-};
+#[cfg(test)]
+pub(crate) use builder::content_stamp;
+pub use builder::{CompleteIndex, ContentStamp, IndexBuilder, IndexMetadata, SourceEntry};
 pub use format::{CorruptIndex, StoredRepository};
 pub use reader::Index;
+use reader::ensure_replaceable;
 pub(crate) use reader::{DecodedBlob, FileBlobs, Names};
 
 use builder::file_digest;
@@ -55,7 +56,8 @@ const GROUP_FILES: usize = 64;
 pub struct IndexStats {
     pub repositories: usize,
     pub tracked_source_files: usize,
-    /// Files that were read by a parser rather than carried over from the previous index.
+    /// Files whose contents were read for their symbols rather than carried over from the previous
+    /// index or from an identical file.
     pub parsed_files: usize,
     pub symbols: u64,
     pub elapsed_ms: u128,
@@ -103,6 +105,7 @@ pub fn rebuild_from_scratch(config: &Config) -> Result<IndexStats> {
 
 fn build(config: &Config, previous: Option<Index>) -> Result<IndexStats> {
     let started = Instant::now();
+    ensure_replaceable(&config.index_path)?;
     let languages = config.languages.iter().copied().collect::<Vec<_>>();
     let scan = with_more_threads(|| scan(&config.root, &languages))?;
     let metadata = IndexMetadata {
@@ -124,19 +127,15 @@ fn build(config: &Config, previous: Option<Index>) -> Result<IndexStats> {
             .sum(),
         ..IndexStats::default()
     };
-    let temporary_path = reserve_temporary_index_path(&config.index_path)?;
+    let temporary = TemporaryIndex::beside(&config.index_path)?;
     let written = match &previous {
         Some(previous) if is_unchanged(previous, &scan, stats.tracked_source_files) => {
-            copy_index(previous, repositories, &metadata, &temporary_path)
+            copy_index(previous, repositories, &metadata, &temporary.0)
         }
-        _ => index_files(scan, repositories, previous, &metadata, &temporary_path),
+        _ => index_files(scan, repositories, previous, &metadata, &temporary.0),
     };
-    (stats.symbols, stats.parsed_files) = written
-        .and_then(|counts| {
-            replace_index(&temporary_path, &config.index_path)?;
-            Ok(counts)
-        })
-        .inspect_err(|_| remove_temporary_index(&temporary_path))?;
+    (stats.symbols, stats.parsed_files) = written?;
+    replace_index(&temporary.0, &config.index_path)?;
     stats.elapsed_ms = started.elapsed().as_millis();
     Ok(stats)
 }
@@ -366,10 +365,26 @@ pub fn set_created_at(path: &Path, created_at: u64) -> Result<()> {
     let index = Index::open(path)?;
     let mut header = index.header.clone();
     header.created_at = created_at;
-    let temporary_path = reserve_temporary_index_path(path)?;
-    output::write_copy(&temporary_path, header, &index)?;
+    let temporary = TemporaryIndex::beside(path)?;
+    output::write_copy(&temporary.0, header, &index)?;
     drop(index);
-    replace_index(&temporary_path, path)
+    replace_index(&temporary.0, path)
+}
+
+/// Path of an index that is being written. Removes what is still there in the end, also after a
+/// panic.
+struct TemporaryIndex(PathBuf);
+
+impl TemporaryIndex {
+    fn beside(index_path: &Path) -> Result<Self> {
+        reserve_temporary_index_path(index_path).map(Self)
+    }
+}
+
+impl Drop for TemporaryIndex {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
 }
 
 fn reserve_temporary_index_path(index_path: &Path) -> Result<PathBuf> {
@@ -411,11 +426,7 @@ fn reserve_temporary_index_path(index_path: &Path) -> Result<PathBuf> {
     )
 }
 
-fn remove_temporary_index(path: &Path) {
-    let _ = fs::remove_file(path);
-    remove_index_sidecars(path);
-}
-
+/// Removes what an older version, whose index was an SQLite database, left beside it.
 fn remove_index_sidecars(path: &Path) {
     let path = path.to_string_lossy();
     let _ = fs::remove_file(format!("{path}-wal"));
@@ -593,8 +604,6 @@ mod tests {
             parent: some(parent),
             start_line: lines.0,
             end_line: lines.1,
-            start_column: 0,
-            end_column: 0,
         }
     }
 

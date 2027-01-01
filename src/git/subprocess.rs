@@ -5,12 +5,11 @@
 use std::{
     collections::HashSet,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use anyhow::{Context, Result, bail};
 
-use super::{Repository, git_path, modified_seconds};
+use super::{Repository, git_command, git_path, modified_seconds};
 
 /// `None` for a `.git` entry that does not belong to a repository.
 pub(crate) fn repository(root: &Path) -> Result<Option<Repository>> {
@@ -171,7 +170,7 @@ fn git_output(repository: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn git_output_bytes(repository: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let output = Command::new("git")
+    let output = git_command()
         .arg("-C")
         .arg(repository)
         .args(args)

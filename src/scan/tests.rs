@@ -4,7 +4,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashSet},
     ffi::OsStr,
-    process::Command,
     time::{Duration, SystemTime},
 };
 
@@ -12,6 +11,7 @@ use tempfile::TempDir;
 use walkdir::WalkDir;
 
 use super::*;
+use crate::git::git_command;
 
 const PRUNED_DIRECTORIES: [&str; 4] = ["node_modules", "obj", "bin", "target"];
 
@@ -128,7 +128,7 @@ impl Workspace {
     }
 
     fn try_git(&self, directory: &str, arguments: &[&str]) -> std::process::Output {
-        Command::new("git")
+        git_command()
             .arg("-C")
             .arg(self.root.join(directory))
             .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
@@ -250,7 +250,7 @@ fn compare_directory() {
             if id == file.content {
                 return false;
             }
-            let blob = Command::new("git")
+            let blob = git_command()
                 .arg("-C")
                 .arg(root)
                 .args(["hash-object", "--", file.path])

@@ -26,15 +26,15 @@ These rules apply to all contributors and coding agents working in this reposito
 - `src/directories.rs` owns the parallel search for repositories.
 - `src/waiting.rs` owns work that waits for the disk on more threads than there are cores.
 - `src/scan.rs` owns listing and identifying source files, `src/stamp.rs` the rules for trusting
-  file metadata.
+  file metadata, and `src/sha1.rs` hashing a file like Git does.
 - `src/index.rs` owns building, updating, and replacing the index and decides when it is stale.
   `src/index/` owns cfind's own file format: `format.rs` its encoding, `reader.rs` reading, and the
   other modules writing. Everything read from an index file is untrusted: damage must give an error.
 - `src/search.rs` owns options, collapsing, and results; `src/search/engine.rs` finds and ranks
-  matches, and `score.rs` scores names. `oracle.rs` keeps the plain original ranking for tests.
+  matches, `files.rs` ranks files, and `score.rs` scores names. `oracle.rs` keeps the plain original ranking for tests.
 - `src/language/mod.rs` owns shared Tree-sitter parsing and traversal.
-- `src/language/outline.rs` owns what parsing a file returns. Index and search depend on nothing else
-  from the parser.
+- `src/language/outline.rs` owns what parsing a file returns, and `minified.rs` which files are not
+  worth it. Index and search see nothing of how a language is parsed.
 - Each supported language owns its grammar metadata and symbol rules in
   `src/language/<language>.rs` by implementing `LanguageAdapter`.
 

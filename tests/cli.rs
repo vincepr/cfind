@@ -321,6 +321,38 @@ fn language_configuration_change_rebuilds_the_index() {
 }
 
 #[test]
+fn a_file_that_is_no_index_is_not_replaced() {
+    let temporary = TempDir::new().unwrap();
+    let workspace = temporary.path().join("workspace");
+    run_git(temporary.path(), &["init", workspace.to_str().unwrap()]);
+    fs::write(workspace.join("lib.rs"), "pub struct Kept;\n").unwrap();
+    run_git(&workspace, &["add", "lib.rs"]);
+    let index_path = temporary.path().join("notes.txt");
+
+    for argument in ["Kept", "--index"] {
+        fs::write(&index_path, "my notes").unwrap();
+        let output = cfind_command(&workspace, &index_path)
+            .arg(argument)
+            .output()
+            .unwrap();
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("is not a cfind index"), "{stderr}");
+        assert_eq!(fs::read(&index_path).unwrap(), b"my notes");
+    }
+
+    // The database of an older version, and what a crash can leave.
+    for replaceable in [&b"SQLite format 3\0..."[..], b"", &[0; 100]] {
+        fs::write(&index_path, replaceable).unwrap();
+        let output = cfind_command(&workspace, &index_path)
+            .arg("Kept")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+    }
+}
+
+#[test]
 fn index_format_change_rebuilds_before_searching() {
     let temporary = TempDir::new().unwrap();
     let workspace = temporary.path().join("workspace");

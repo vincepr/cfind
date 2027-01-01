@@ -117,9 +117,10 @@ fn parse_value(text: &str) -> Option<(String, &str)> {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, process::Command};
+    use std::fs;
 
     use super::*;
+    use crate::git::git_command;
 
     #[test]
     fn reads_values_like_git() {
@@ -133,7 +134,7 @@ mod tests {
             "[last]\nx = \" # kept \"",
         );
         fs::write(&path, text).unwrap();
-        let output = Command::new("git")
+        let output = git_command()
             .args(["config", "--list", "-z", "--file"])
             .arg(&path)
             .output()

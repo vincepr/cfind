@@ -92,9 +92,6 @@ impl<'s> Outline<'s> {
                     parent: owner(self.parent(declaration)),
                     start_line: declaration.start_line as usize,
                     end_line: declaration.end_line as usize,
-                    // Columns are stored by the index but never shown.
-                    start_column: 0,
-                    end_column: 0,
                 }
             })
             .collect()
@@ -121,5 +118,29 @@ pub fn decode(source: &[u8]) -> Cow<'_, str> {
             Ok(text) => Cow::Borrowed(text),
             Err(_) => String::from_utf8_lossy(source),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf_16_and_broken_utf_8_are_converted() {
+        let text = "class Gr\u{f6}\u{df}e\n\u{1f600}";
+        let units = text.encode_utf16().collect::<Vec<_>>();
+        let encode = |mark: [u8; 2], bytes: fn(u16) -> [u8; 2]| {
+            let units = units.iter().flat_map(|unit| bytes(*unit));
+            mark.into_iter().chain(units).collect::<Vec<_>>()
+        };
+        let mut little = encode([0xFF, 0xFE], u16::to_le_bytes);
+        assert_eq!(decode(&little), text);
+        assert_eq!(decode(&encode([0xFE, 0xFF], u16::to_be_bytes)), text);
+        // Half a character at the end.
+        little.push(b'a');
+        assert_eq!(decode(&little), text);
+
+        assert!(matches!(decode(text.as_bytes()), Cow::Borrowed(same) if same == text));
+        assert_eq!(decode(b"class A\xE9\nclass B"), "class A\u{fffd}\nclass B");
     }
 }

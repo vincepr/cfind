@@ -8,7 +8,10 @@ const LONG_LINE: usize = 500;
 
 /// A file with this many usual lines is indexed even if it also has long ones, such as embedded
 /// images.
-const ENOUGH_USUAL_LINES: usize = 100;
+const ENOUGH_USUAL_LINES: usize = 20;
+
+/// Minified code has next to no spaces, unlike generated declarations with one on each line.
+const MAX_SPACES_PERCENT: usize = 10;
 
 /// Smaller files can be a few long lines of readable code.
 const MIN_SIZE: usize = 5_000;
@@ -22,19 +25,23 @@ fn can_be_minified(language: SupportedLanguage) -> bool {
 
 /// Whether the file is named like the minified version of another one.
 pub fn has_minified_name(path: &str, language: SupportedLanguage) -> bool {
-    let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    can_be_minified(language) && name.contains(".min.")
+    can_be_minified(language)
+        && path
+            .rsplit_once('.')
+            .is_some_and(|(stem, _)| stem.ends_with(".min"))
 }
 
-/// Whether most of the source is in lines that are too long for a person, with hardly any others.
+/// Whether most of the source is in dense lines that are too long for a person, with hardly any
+/// others.
 pub fn is_minified(source: &str, language: SupportedLanguage) -> bool {
     if !can_be_minified(language) || source.len() < MIN_SIZE {
         return false;
     }
-    let (mut in_long_lines, mut usual_lines) = (0, 0);
-    for line in source.split('\n') {
+    let (mut in_long_lines, mut spaces, mut usual_lines) = (0, 0, 0);
+    for line in source.split(['\n', '\r']) {
         if line.len() > LONG_LINE {
             in_long_lines += line.len();
+            spaces += line.bytes().filter(|byte| *byte == b' ').count();
             continue;
         }
         let line = line.trim_start();
@@ -48,7 +55,7 @@ pub fn is_minified(source: &str, language: SupportedLanguage) -> bool {
             }
         }
     }
-    in_long_lines > source.len() / 2
+    in_long_lines > source.len() / 2 && spaces * 100 < in_long_lines * MAX_SPACES_PERCENT
 }
 
 #[cfg(test)]
@@ -68,7 +75,7 @@ mod tests {
             "src/app.js",
             "src/min.js",
             "src.min.old/app.js",
-            "src/admin.js",
+            "src/validators.min.spec.js",
         ] {
             assert!(!has_minified_name(path, JAVASCRIPT), "{path}");
         }
@@ -90,9 +97,32 @@ mod tests {
 
     #[test]
     fn code_with_an_embedded_blob_is_not_minified() {
-        let code = "function add(left, right) {\n    return left + right;\n}\n".repeat(40);
+        let code = "function add(left, right) {\n    return left + right;\n}\n".repeat(7);
         let image = "A".repeat(300_000);
         let source = format!("const image = \"{image}\";\n{code}");
         assert!(!is_minified(&source, JAVASCRIPT));
+    }
+
+    #[test]
+    fn readable_declarations_on_long_lines_are_not_minified() {
+        // Like the types that GraphQL clients generate for their queries.
+        let fields = (0..40).map(|number| format!("field{number}?: string | null, "));
+        let fields = fields.collect::<String>();
+        let types = (0..15).map(|number| format!("export type Query{number} = {{ {fields}}};\n"));
+        assert!(!is_minified(
+            &types.collect::<String>(),
+            SupportedLanguage::TypeScript
+        ));
+    }
+
+    #[test]
+    fn every_kind_of_line_break_ends_a_line() {
+        let readable = "function add(left, right) {\n    return left + right;\n}\n".repeat(400);
+        for line_break in ["\r\n", "\r"] {
+            assert!(!is_minified(
+                &readable.replace('\n', line_break),
+                JAVASCRIPT
+            ));
+        }
     }
 }

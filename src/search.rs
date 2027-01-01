@@ -277,8 +277,8 @@ fn git_state(
     Some(format!("{fetch}{branch}"))
 }
 
-/// Word for the score band `canonical_similarity` produced, so callers never
-/// have to know the scale.
+/// Word for the band that a score is in, so callers never have to know the
+/// scale.
 pub fn match_tier(score: u16) -> &'static str {
     match score {
         10_000 => "exact",
@@ -799,9 +799,7 @@ mod tests {
                 .map(str::to_owned),
             parent: None,
             start_line: 1,
-            start_column: 1,
             end_line: 1,
-            end_column: 1,
         }
     }
 

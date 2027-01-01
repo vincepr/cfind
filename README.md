@@ -14,10 +14,13 @@ A file whose syntax tree would be disproportionately expensive, such as generate
 sources with inline byte arrays of millions of literals, is skipped after a fixed
 number of parse steps and reported on stderr. The budget counts parse steps
 rather than time, so the same sources are indexed on every machine. An unchanged
-file is carried over from the previous index and not reported again.
+file is carried over from the previous index and not reported again, and identical
+files are reported only once.
 
-Minified JavaScript and TypeScript is not indexed: files with `.min.` in their name, and files that
-consist of lines too long to be written by hand. Repositories often contain such libraries, and
+Sources are read as UTF-8, or as UTF-16 if they start with a byte order mark.
+
+Minified JavaScript and TypeScript is not indexed: files with names like `jquery.min.js`, and files
+that consist of dense lines too long to be written by hand. Repositories often contain such libraries, and
 their shortened names are of no use in a search.
 
 ## Install
@@ -48,7 +51,7 @@ directory:
 
 Each canonical `CFIND_ROOT` gets a stable, independent index file in that
 directory. Generated file names end in `.sqlite`, although the format is cfind's
-own since version 13, so that an older index is replaced instead of left behind.
+own, so that the database of an older version is replaced instead of left behind.
 
 The root also acts as the workspace selector. For example, these commands use
 independent indexes without any additional configuration:
