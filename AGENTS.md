@@ -13,17 +13,27 @@ These rules apply to all contributors and coding agents working in this reposito
 - Support Linux, macOS, and Windows. Do not introduce platform-specific path, shell, or Git
   assumptions without an appropriate platform implementation.
 - Prefer safe automatic recovery for disposable index state. A missing or incompatible index should
-  rebuild cleanly rather than leave the user to repair SQLite manually.
+  rebuild cleanly rather than leave the user to repair files manually.
 
 ## Repository Architecture
 
 - `src/main.rs` owns the flat CLI and user-facing output.
 - `src/config.rs` owns environment configuration and platform-specific index locations.
-- `src/git.rs` owns repository discovery and local Git metadata. Normal indexing and searching must
-  not make network calls or require remote authentication.
-- `src/index.rs` owns SQLite schema, configuration metadata, and fresh index replacement.
-- `src/search.rs` owns filtering and ranking.
+- `src/git.rs` and `src/git/` own local Git metadata. `native.rs` and `index_file.rs` read `.git`
+  directly; anything they do not fully understand must go to `subprocess.rs`, which is also the
+  reference that tests compare them with. Normal indexing and searching must not make network calls
+  or require remote authentication.
+- `src/directories.rs` owns the parallel search for repositories.
+- `src/scan.rs` owns listing and identifying source files, `src/stamp.rs` the rules for trusting
+  file metadata.
+- `src/index.rs` owns building, updating, and replacing the index and decides when it is stale.
+  `src/index/` owns cfind's own file format: `format.rs` its encoding, `reader.rs` reading, and the
+  other modules writing. Everything read from an index file is untrusted: damage must give an error.
+- `src/search.rs` owns options, collapsing, and results; `src/search/engine.rs` finds and ranks
+  matches, and `score.rs` scores names. `oracle.rs` keeps the plain original ranking for tests.
 - `src/language/mod.rs` owns shared Tree-sitter parsing and traversal.
+- `src/language/outline.rs` owns what parsing a file returns. Index and search depend on nothing else
+  from the parser.
 - Each supported language owns its grammar metadata and symbol rules in
   `src/language/<language>.rs` by implementing `LanguageAdapter`.
 
@@ -44,7 +54,7 @@ when it has an explicit adapter and tests demonstrating useful symbol extraction
 - Do not use `unwrap()` in production code. `expect()` is acceptable only for a documented invariant;
   tests may use either.
 - Propagate fallible operations with `Result` and `?`. Add actionable context at filesystem, Git,
-  SQLite, and parsing boundaries.
+  index, and parsing boundaries.
 - Add comments for non-obvious invariants and cross-platform behavior, not for code that explains
   itself. Keep existing comments accurate.
 - Document public APIs when the contract is not already obvious from the name and types. Avoid large
@@ -68,10 +78,11 @@ when it has an explicit adapter and tests demonstrating useful symbol extraction
 
 ## Index and Git Invariants
 
-- Generated database filenames end in `.sqlite` and remain isolated by canonical `CFIND_ROOT`.
-- Update the index format version whenever stored data semantics require existing indexes to rebuild.
+- Generated index filenames end in `.sqlite` and remain isolated by canonical `CFIND_ROOT`.
+- Update the index format version whenever the format, the stored meaning, or the result of parsing
+  changes: unchanged files are carried over and would keep their old symbols.
 - Replace incompatible indexes safely and record completion only after a successful indexing run.
-- Build replacement indexes beside the active database and install them only after indexing
+- Build replacement indexes beside the active one and install them only after indexing
   succeeds. Failed indexing must leave the previous complete index available.
 - Index only tracked, supported source files. Do not traverse ignored dependencies or untracked files
   as a fallback.
@@ -83,7 +94,7 @@ when it has an explicit adapter and tests demonstrating useful symbol extraction
 
 - Put aliases, extensions, grammar selection, symbol-kind mapping, and language-specific syntax rules
   in the relevant adapter module.
-- Keep shared traversal and `Symbol` construction in `src/language/mod.rs`.
+- Keep shared traversal in `src/language/mod.rs` and off the thread's stack: sources nest deeply.
 - Normalize Tree-sitter node kinds into concise, stable symbol kinds used by `--type`.
 - Add adapter tests for representative declarations and for special cases that exclude false
   positives.

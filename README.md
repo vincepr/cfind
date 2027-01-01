@@ -4,16 +4,17 @@
 JavaScript, TypeScript, and C# files with Tree-sitter and returns both local
 locations and compact branch-based GitHub or GitLab links.
 
-Only files reported by `git ls-files` are indexed. Ignored dependencies, build
+Only files tracked by Git and present in the worktree are indexed. Ignored dependencies, build
 outputs, and other untracked files are excluded automatically. When looking for
 repositories, `node_modules`, `obj`, `bin`, and `target` directories inside a
 repository are not descended into, so a repository vendored below one of them is
 not indexed separately.
 
-A file whose syntax tree would be disproportionately expensive — generated
-sources such as inline byte arrays with millions of literals — is skipped after
-a fixed number of parse steps and reported on stderr. The budget counts parse
-steps rather than time, so the same sources are indexed on every machine.
+A file whose syntax tree would be disproportionately expensive, such as generated
+sources with inline byte arrays of millions of literals, is skipped after a fixed
+number of parse steps and reported on stderr. The budget counts parse steps
+rather than time, so the same sources are indexed on every machine. An unchanged
+file is carried over from the previous index and not reported again.
 
 ## Install
 
@@ -41,11 +42,12 @@ directory:
 - macOS: `~/Library/Application Support/cfind/indexes`
 - Windows: `%LOCALAPPDATA%\cfind\indexes`
 
-Each canonical `CFIND_ROOT` gets a stable, independent database in that
-directory. Generated database names end in `.sqlite`.
+Each canonical `CFIND_ROOT` gets a stable, independent index file in that
+directory. Generated file names end in `.sqlite`, although the format is cfind's
+own since version 13, so that an older index is replaced instead of left behind.
 
 The root also acts as the workspace selector. For example, these commands use
-independent databases without any additional configuration:
+independent indexes without any additional configuration:
 
 ```bash
 CFIND_ROOT="$HOME/code/rust" cfind --index
@@ -55,7 +57,7 @@ CFIND_ROOT="$HOME/code/rust" cfind DatabaseContext
 CFIND_ROOT="$HOME/code" cfind DatabaseContext
 ```
 
-Set `CFIND_INDEX` to override the database path explicitly.
+Set `CFIND_INDEX` to override the index path explicitly.
 
 Language aliases such as `rs`, `js`, `ts`, `cs`, and `c#` are accepted.
 
@@ -96,9 +98,9 @@ cfind --status
 `--index` by itself reports indexing details and exits. With a query, it
 refreshes the index silently before returning search results.
 
-If no index exists for the selected root, the tool reports the new database
+If no index exists for the selected root, the tool reports the new index
 path, builds the index, and then continues with the requested search.
-Both automatic and explicit indexing report the database path before indexing
+Both automatic and explicit indexing report the index path before indexing
 starts. Automatic indexing writes its progress to stderr so search stdout
 contains only results.
 
@@ -145,11 +147,14 @@ matches. Qualified-name matches receive a small ranking discount so an exact
 short-name match remains strongest. Terms containing only punctuation are
 ignored; a query with no letters or numbers is rejected.
 
-Indexing builds a fresh SQLite database beside the current index, parses tracked
-source files in parallel, and replaces the old index only after the new one is
-complete. Each index records its canonical root, normalized language set,
-format version, and creation time. A configuration or version mismatch
-automatically triggers a fresh rebuild before searching.
+Indexing builds a fresh index file beside the current one and replaces the old
+index only after the new one is complete. Files whose contents are unchanged
+since the previous index are carried over; all others are parsed in parallel,
+and identical files only once.
+After many changes, the index is built from scratch again to keep it compact.
+Each index records its canonical root, normalized language set, format version,
+and creation time. A configuration or version mismatch, or a damaged file,
+automatically triggers a rebuild before searching.
 
 Search ranking uses explicit match tiers: exact name, prefix, word-boundary
 substring, ordinary substring, ordered subsequence, and a typo match using

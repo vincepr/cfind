@@ -2,7 +2,7 @@ use std::{collections::HashSet, fs, path::Path, process::Command, time::Duration
 
 use cfind::{
     config::{Config, SupportedLanguage},
-    index::{open_database, rebuild},
+    index::{Index, rebuild},
     search::search,
 };
 use tempfile::TempDir;
@@ -34,31 +34,26 @@ fn workspaces_have_independent_indexes_and_ignore_untracked_files() {
     rebuild(&csharp_config).unwrap();
 
     assert_ne!(rust_config.index_path, csharp_config.index_path);
-    let rust_database = open_database(&rust_config.index_path).unwrap();
-    let rust_results = search(&rust_database, "DatabaseContext", &rust_workspace, 10).unwrap();
+    let rust_index = Index::open(&rust_config.index_path).unwrap();
+    let rust_results = search(&rust_index, "DatabaseContext", &rust_workspace, 10).unwrap();
     assert_eq!(rust_results.len(), 1);
     assert_eq!(rust_results[0].name, "DatabaseContext");
     assert!(
-        search(&rust_database, "MustNotBeIndexed", &rust_workspace, 10)
+        search(&rust_index, "MustNotBeIndexed", &rust_workspace, 10)
             .unwrap()
             .iter()
             .all(|result| result.name != "MustNotBeIndexed")
     );
 
-    let csharp_database = open_database(&csharp_config.index_path).unwrap();
+    let csharp_index = Index::open(&csharp_config.index_path).unwrap();
     assert!(
-        search(&csharp_database, "DatabaseContext", &csharp_workspace, 10)
+        search(&csharp_index, "DatabaseContext", &csharp_workspace, 10)
             .unwrap()
             .iter()
             .all(|result| result.name != "DatabaseContext")
     );
-    let csharp_results = search(
-        &csharp_database,
-        "MarketplaceContext",
-        &csharp_workspace,
-        10,
-    )
-    .unwrap();
+    let csharp_results =
+        search(&csharp_index, "MarketplaceContext", &csharp_workspace, 10).unwrap();
     assert_eq!(csharp_results[0].name, "MarketplaceContext");
     assert_eq!(csharp_results[0].kind, "class");
 }
@@ -84,8 +79,8 @@ fn ignores_malformed_git_markers_without_excluding_cache_repositories() {
     let config = config(&workspace, SupportedLanguage::Rust);
     rebuild(&config).unwrap();
 
-    let database = open_database(&config.index_path).unwrap();
-    let results = search(&database, "CachedRepositorySymbol", &workspace, 10).unwrap();
+    let index = Index::open(&config.index_path).unwrap();
+    let results = search(&index, "CachedRepositorySymbol", &workspace, 10).unwrap();
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].name, "CachedRepositorySymbol");
 }
@@ -114,31 +109,24 @@ fn dependency_directories_are_pruned_only_inside_repositories() {
     rebuild(&workspace_config).unwrap();
     rebuild(&standalone_config).unwrap();
 
-    let database = open_database(&workspace_config.index_path).unwrap();
+    let index = Index::open(&workspace_config.index_path).unwrap();
     assert_eq!(
-        search(&database, "RootSymbol", &workspace, 10)
-            .unwrap()
-            .len(),
+        search(&index, "RootSymbol", &workspace, 10).unwrap().len(),
         1
     );
     assert!(
-        search(&database, "VendoredSymbol", &workspace, 10)
+        search(&index, "VendoredSymbol", &workspace, 10)
             .unwrap()
             .iter()
             .all(|result| result.name != "VendoredSymbol")
     );
 
     // A `node_modules` that is not inside a repository is still searched.
-    let standalone_database = open_database(&standalone_config.index_path).unwrap();
+    let standalone_index = Index::open(&standalone_config.index_path).unwrap();
     assert_eq!(
-        search(
-            &standalone_database,
-            "StandaloneSymbol",
-            temporary.path(),
-            10
-        )
-        .unwrap()
-        .len(),
+        search(&standalone_index, "StandaloneSymbol", temporary.path(), 10)
+            .unwrap()
+            .len(),
         1
     );
 }
@@ -155,21 +143,21 @@ fn reindexes_uncommitted_changes_to_tracked_files() {
     let stats = rebuild(&config).unwrap();
     assert_eq!(stats.parsed_files, 1);
 
-    let database = open_database(&config.index_path).unwrap();
+    let index = Index::open(&config.index_path).unwrap();
     assert!(
-        search(&database, "OriginalContext", &workspace, 10)
+        search(&index, "OriginalContext", &workspace, 10)
             .unwrap()
             .iter()
             .all(|result| result.name != "OriginalContext")
     );
     assert_eq!(
-        search(&database, "UpdatedContext", &workspace, 10).unwrap()[0].name,
+        search(&index, "UpdatedContext", &workspace, 10).unwrap()[0].name,
         "UpdatedContext"
     );
 }
 
 #[test]
-fn fresh_rebuild_reparses_unchanged_files() {
+fn rebuild_parses_only_changed_files() {
     let temporary = TempDir::new().unwrap();
     let workspace = temporary.path().join("workspace");
     create_repository(
@@ -178,19 +166,98 @@ fn fresh_rebuild_reparses_unchanged_files() {
         "namespace Acme.Data;\npublic class DatabaseContext {}\n",
     );
     let config = config(&workspace, SupportedLanguage::CSharp);
-    rebuild(&config).unwrap();
-
-    let database = open_database(&config.index_path).unwrap();
-    database
-        .execute("UPDATE symbols SET namespace = NULL", [])
-        .unwrap();
-    drop(database);
+    assert_eq!(rebuild(&config).unwrap().parsed_files, 1);
 
     let stats = rebuild(&config).unwrap();
-    assert_eq!(stats.parsed_files, 1);
-    let database = open_database(&config.index_path).unwrap();
-    let results = search(&database, "DatabaseContext", &workspace, 10).unwrap();
-    assert_eq!(results[0].namespace.as_deref(), Some("Acme.Data"));
+    assert_eq!((stats.tracked_source_files, stats.parsed_files), (1, 0));
+    assert_eq!(stats.symbols, 2);
+
+    fs::write(
+        workspace.join("Added.cs"),
+        "namespace Acme.Data;\npublic class AddedContext {}\n",
+    )
+    .unwrap();
+    run_git(&workspace, &["add", "Added.cs"]);
+    assert_eq!(rebuild(&config).unwrap().parsed_files, 1);
+
+    let index = Index::open(&config.index_path).unwrap();
+    for name in ["DatabaseContext", "AddedContext"] {
+        let results = search(&index, name, &workspace, 10).unwrap();
+        assert_eq!(results[0].name, name);
+        assert_eq!(results[0].namespace.as_deref(), Some("Acme.Data"));
+        assert_eq!(results[0].start_line, 2);
+    }
+}
+
+#[test]
+fn identical_files_are_parsed_once() {
+    let source = "export class SharedWidget {}\n";
+    let temporary = TempDir::new().unwrap();
+    let workspace = temporary.path().join("workspace");
+    let paths = ["one/a.ts", "one/b.ts", "one/c.tsx", "two/a.ts"];
+    create_repository(&workspace.join("one"), "a.ts", source);
+    create_repository(&workspace.join("two"), "a.ts", source);
+    for path in &paths[1..3] {
+        fs::write(workspace.join(path), source).unwrap();
+    }
+    run_git(&workspace.join("one"), &["add", "."]);
+    // Files younger than this could still change without a new timestamp.
+    std::thread::sleep(Duration::from_millis(2100));
+
+    let config = config(&workspace, SupportedLanguage::TypeScript);
+    let stats = rebuild(&config).unwrap();
+    // The extension selects the grammar, so the contents alone are not enough.
+    assert_eq!((stats.tracked_source_files, stats.parsed_files), (4, 2));
+    assert_eq!(stats.symbols, 4);
+    let found = || {
+        let index = Index::open(&config.index_path).unwrap();
+        let results = search(&index, "SharedWidget", &workspace, 10).unwrap();
+        let root = workspace.canonicalize().unwrap();
+        let mut found = results
+            .iter()
+            .filter(|result| result.name == "SharedWidget")
+            .map(|result| result.local_path.canonicalize().unwrap())
+            .map(|path| path.strip_prefix(&root).unwrap().to_owned())
+            .collect::<Vec<_>>();
+        found.sort();
+        found
+    };
+    assert_eq!(found(), paths.map(Path::new));
+
+    // A copy that changes is no longer one.
+    fs::write(workspace.join("one/b.ts"), "export class Other {}\n").unwrap();
+    assert_eq!(rebuild(&config).unwrap().parsed_files, 1);
+    assert_eq!(
+        found(),
+        ["one/a.ts", "one/c.tsx", "two/a.ts"].map(Path::new)
+    );
+}
+
+#[test]
+fn repositories_without_sources_do_not_mix_up_the_others() {
+    let temporary = TempDir::new().unwrap();
+    let workspace = temporary.path().join("workspace");
+    create_repository(
+        &workspace.join("middle"),
+        "src/lib.rs",
+        "pub struct SturdySymbol;\n",
+    );
+    let config = config(&workspace, SupportedLanguage::Rust);
+    rebuild(&config).unwrap();
+
+    create_repository(&workspace.join("first"), "README.txt", "no source");
+    let check = |repositories: usize| {
+        let stats = rebuild(&config).unwrap();
+        assert_eq!((stats.repositories, stats.parsed_files), (repositories, 0));
+        let index = Index::open(&config.index_path).unwrap();
+        assert_eq!(index.repositories().len(), repositories);
+        let results = search(&index, "SturdySymbol", &workspace, 10).unwrap();
+        let expected = workspace.canonicalize().unwrap().join("middle/src/lib.rs");
+        assert_eq!(results[0].local_path.canonicalize().unwrap(), expected);
+    };
+    check(2);
+    fs::remove_dir_all(workspace.join("first")).unwrap();
+    check(1);
 }
 
 fn config(root: &Path, language: SupportedLanguage) -> Config {

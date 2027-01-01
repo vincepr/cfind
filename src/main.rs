@@ -4,10 +4,9 @@ use anyhow::{Context, Result, bail};
 use cfind::{
     CollapsedResult, SearchResult,
     config::Config,
-    index::{IndexState, index_state, open_database, rebuild},
+    index::{CorruptIndex, Index, IndexState, index_state, rebuild, rebuild_from_scratch},
     search::{
-        Collapse, SearchOptions, canonical_search_origin, collapsed_search, distinct_symbol_kinds,
-        match_tier, query_terms,
+        Collapse, SearchOptions, canonical_search_origin, collapsed_search, match_tier, query_terms,
     },
 };
 use clap::Parser;
@@ -16,7 +15,7 @@ use clap::Parser;
 #[command(
     version,
     about = "Local code symbol search",
-    after_help = "Path regex (-f): Rust regex crate, unanchored, matched against\nrepository-relative paths. No lookaround or backreferences.\n  -f '\\.cs$'              C# files\n  -f '^src/.*\\.rs$'       Rust files under src/\n  -f '\\.(cs|rs)$'         either extension\n  -f '(?i)payment'        case-insensitive, anywhere in the path\n\nEnvironment:\n  CFIND_ROOT=/path/to/code                         Required repository directory\n  CFIND_INDEX=/path/to/index.sqlite                Optional exact database path\n  CFIND_LANGUAGES=rust,javascript,typescript,csharp Optional languages (default: all)\n  CFIND_STALE_AFTER_HOURS=6                         Index warn age; rebuild 3x; 0 disables all three"
+    after_help = "Path regex (-f): Rust regex crate, unanchored, matched against\nrepository-relative paths. No lookaround or backreferences.\n  -f '\\.cs$'              C# files\n  -f '^src/.*\\.rs$'       Rust files under src/\n  -f '\\.(cs|rs)$'         either extension\n  -f '(?i)payment'        case-insensitive, anywhere in the path\n\nEnvironment:\n  CFIND_ROOT=/path/to/code                         Required repository directory\n  CFIND_INDEX=/path/to/index.sqlite                Optional exact index path\n  CFIND_LANGUAGES=rust,javascript,typescript,csharp Optional languages (default: all)\n  CFIND_STALE_AFTER_HOURS=6                         Index warn age; rebuild 3x; 0 disables all three"
 )]
 struct Cli {
     /// Symbol name terms (fuzzy and qualified matching supported).
@@ -101,7 +100,7 @@ fn run() -> Result<()> {
     } else {
         ensure_index(&config)?
     };
-    let connection = open_database(&config.index_path)?;
+    let mut index = Index::open(&config.index_path)?;
     if warn_about_age {
         eprintln!(
             "warning: the cfind index is older than {}; re-index with: {}",
@@ -109,9 +108,8 @@ fn run() -> Result<()> {
             reindex_command(&config)
         );
     }
-    let kinds = distinct_symbol_kinds(&connection)?;
     if list_types {
-        for kind in kinds {
+        for kind in index.kinds() {
             println!("{kind}");
         }
         return Ok(());
@@ -124,11 +122,11 @@ fn run() -> Result<()> {
         .as_deref()
         .map(|kind| kind.trim().to_ascii_lowercase());
     if let Some(kind) = symbol_type.as_deref()
-        && !kinds.iter().any(|available| available == kind)
+        && !index.kinds().contains(&kind)
     {
         bail!(
             "unknown type '{kind}'; available types: {}",
-            kinds.join(", ")
+            index.kinds().join(", ")
         );
     }
     let from = canonical_search_origin(
@@ -140,20 +138,25 @@ fn run() -> Result<()> {
         quiet: cli.quiet,
         commit_url: cli.commit_url,
         qualified: cli.qualified,
-        // Only an explicit collapse needs to say how much each row stands for.
-        match_counts: cli.collapse == CollapseArg::Type,
     };
-    let results = collapsed_search(
-        &connection,
-        &terms,
-        SearchOptions {
-            path_filter: cli.filter.as_deref(),
-            symbol_kind: symbol_type.as_deref(),
-            annotate_git_state,
-            collapse: cli.collapse.into(),
-            ..SearchOptions::new(&from, cli.limit)
-        },
-    )?;
+    let options = SearchOptions {
+        path_filter: cli.filter.as_deref(),
+        symbol_kind: symbol_type.as_deref(),
+        annotate_git_state,
+        collapse: cli.collapse.into(),
+        ..SearchOptions::new(&from, cli.limit)
+    };
+    let results = match collapsed_search(&index, &terms, options) {
+        // Opening checks only the header; damage further inside shows when it is read.
+        Err(error) if error.is::<CorruptIndex>() => {
+            eprintln!("warning: {error:#}; rebuilding.");
+            announce_indexing(&config);
+            eprintln!("{}", index_summary(&rebuild_from_scratch(&config)?));
+            index = Index::open(&config.index_path)?;
+            collapsed_search(&index, &terms, options)?
+        }
+        results => results?,
+    };
     if results.is_empty() {
         bail!("no symbols matched '{query_label}' with the selected filters");
     }
@@ -168,19 +171,14 @@ struct Output {
     quiet: bool,
     commit_url: bool,
     qualified: bool,
-    match_counts: bool,
 }
 
 fn print_result(result: &CollapsedResult, output: &Output) {
     let representative = &result.representative;
-    if output.match_counts {
-        println!(
-            "{}  matches={}",
-            result_header(representative),
-            result.match_count
-        );
-    } else {
-        println!("{}", result_header(representative));
+    let header = result_header(representative);
+    match result.match_count {
+        Some(count) => println!("{header}  matches={count}"),
+        None => println!("{header}"),
     }
     println!(
         "  {}:{}",
@@ -250,16 +248,11 @@ fn run_status(config: &Config) -> Result<()> {
         }
         IndexState::Fresh | IndexState::Warn | IndexState::Rebuild => {}
     }
-    let connection = open_database(&config.index_path)?;
-    let repositories: usize =
-        connection.query_row("SELECT COUNT(*) FROM repositories", [], |row| row.get(0))?;
-    let files: usize = connection.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))?;
-    let symbols: usize =
-        connection.query_row("SELECT COUNT(*) FROM symbols", [], |row| row.get(0))?;
+    let index = Index::open(&config.index_path)?;
     println!("Index: {}", config.index_path.display());
-    println!("Repositories: {repositories}");
-    println!("Files: {files}");
-    println!("Symbols: {symbols}");
+    println!("Repositories: {}", index.repositories().len());
+    println!("Files: {}", index.file_count());
+    println!("Symbols: {}", index.symbol_count());
     Ok(())
 }
 
@@ -279,11 +272,11 @@ fn ensure_index(config: &Config) -> Result<bool> {
     match index_state(&config.index_path, config)? {
         IndexState::Missing => {
             eprintln!("No index found.");
-            eprintln!("Creating SQLite index at {}.", config.index_path.display());
+            eprintln!("Creating index at {}.", config.index_path.display());
             run_automatic_index(config)?;
         }
         IndexState::ConfigurationMismatch => {
-            eprintln!("Index configuration changed; rebuilding SQLite index.");
+            eprintln!("Index configuration changed; rebuilding index.");
             run_automatic_index(config)?;
         }
         IndexState::Rebuild => {
@@ -306,12 +299,16 @@ fn warning_period(config: &Config) -> String {
 }
 
 fn rebuild_with_progress(config: &Config) -> Result<cfind::index::IndexStats> {
+    announce_indexing(config);
+    rebuild(config)
+}
+
+fn announce_indexing(config: &Config) {
     eprintln!(
         "Indexing {} and writing to {}.",
         config.root.display(),
         config.index_path.display()
     );
-    rebuild(config)
 }
 
 fn index_summary(stats: &cfind::index::IndexStats) -> String {

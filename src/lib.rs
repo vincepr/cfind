@@ -1,8 +1,12 @@
 pub mod config;
+mod directories;
 pub mod git;
 pub mod index;
 pub mod language;
+pub mod scan;
 pub mod search;
+mod sha1;
+mod stamp;
 
 use std::path::PathBuf;
 
@@ -36,10 +40,10 @@ pub struct SearchResult {
     pub git_state: Option<String>,
 }
 
-/// One printed row: the best symbol of a collapsed group, and how many symbols
-/// that group stands for.
+/// One printed row: the best symbol of a collapsed group.
 #[derive(Debug, Clone)]
 pub struct CollapsedResult {
     pub representative: SearchResult,
-    pub match_count: usize,
+    /// How many matches the row stands for. Only counted for `Collapse::Type`, which prints it.
+    pub match_count: Option<usize>,
 }

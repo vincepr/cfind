@@ -2,7 +2,7 @@ use std::path::Path;
 
 use tree_sitter::{Language, Node};
 
-use super::{Definition, LanguageAdapter, qualify_namespace};
+use super::{Definition, LanguageAdapter};
 
 pub(super) struct CSharpAdapter;
 
@@ -38,21 +38,8 @@ impl LanguageAdapter for CSharpAdapter {
         Definition::named(node, kind)
     }
 
-    fn namespace_after(
-        &self,
-        node: Node<'_>,
-        source: &[u8],
-        current: Option<&str>,
-    ) -> Option<String> {
-        if node.kind() != "file_scoped_namespace_declaration" {
-            return None;
-        }
-        let name = node
-            .child_by_field_name("name")?
-            .utf8_text(source)
-            .ok()?
-            .trim();
-        (!name.is_empty()).then(|| qualify_namespace(current, name))
+    fn applies_to_following_siblings(&self, node: Node<'_>) -> bool {
+        node.kind() == "file_scoped_namespace_declaration"
     }
 }
 
