@@ -19,7 +19,7 @@ use crate::{Symbol, config::SupportedLanguage};
 pub use minified::{has_minified_name, is_minified};
 pub use outline::{Declaration, Outline, decode};
 
-/// Parse steps one file may spend before it is skipped. Token-dense generated
+/// Parse steps that reading one source may take before its file is skipped. Token-dense generated
 /// files (inline byte arrays) cost gigabytes of syntax tree for no symbols.
 const MAX_PARSE_STEPS: u64 = 100_000;
 
@@ -51,6 +51,11 @@ pub(super) trait LanguageAdapter {
 
     fn qualification_separator(&self) -> &'static str {
         "."
+    }
+
+    /// A shorter source with the same declarations on the same lines, if one is easy to find.
+    fn skeleton(&self, _source: &str) -> Option<String> {
+        None
     }
 
     /// Whether the definition at `node` encloses the siblings after it instead of its children,
@@ -120,7 +125,7 @@ pub(crate) fn symbols(
     Ok(outline(&decode(source), language, path)?.to_symbols(qualification_separator(language)))
 }
 
-/// Finds the declarations in `source` without copying their names. The path names the file in
+/// Finds the declarations in `source`. The path names the file in
 /// messages, and its extension selects between dialects of a language.
 pub fn outline<'s>(
     source: &'s str,
@@ -128,16 +133,15 @@ pub fn outline<'s>(
     path: Option<&Path>,
 ) -> Result<Outline<'s>> {
     let adapter = adapter(language);
-    let tree = PARSERS
+    PARSERS
         .with_borrow_mut(|parsers| {
             let parser = parser_for(parsers, adapter.grammar(path))?;
-            parse_tree(parser, source.as_bytes(), path)
+            parse_outline(parser, source, adapter, path)
         })
         .with_context(|| match path {
             Some(path) => format!("could not parse {} as {}", path.display(), adapter.name()),
             None => format!("could not parse {} source", adapter.name()),
-        })?;
-    Ok(tree.map_or_else(Outline::default, |tree| collect(&tree, source, adapter)))
+        })
 }
 
 thread_local! {
@@ -157,6 +161,26 @@ fn parser_for(parsers: &mut Vec<(Language, Parser)>, grammar: Language) -> Resul
         }
     };
     Ok(&mut parsers[position].1)
+}
+
+fn parse_outline<'s>(
+    parser: &mut Parser,
+    source: &'s str,
+    adapter: &dyn LanguageAdapter,
+    path: Option<&Path>,
+) -> Result<Outline<'s>> {
+    if let Some(skeleton) = adapter.skeleton(source) {
+        let Some(tree) = parse_tree(parser, skeleton.as_bytes(), path)? else {
+            // The whole source would take even longer.
+            return Ok(Outline::default());
+        };
+        // With a syntax error, the declarations would depend on what was left out.
+        if !tree.root_node().has_error() {
+            return Ok(collect(&tree, &skeleton, adapter).into_owned());
+        }
+    }
+    let tree = parse_tree(parser, source.as_bytes(), path)?;
+    Ok(tree.map_or_else(Outline::default, |tree| collect(&tree, source, adapter)))
 }
 
 /// `None` means the file exceeded its parse budget and is skipped.
@@ -305,17 +329,44 @@ fn is_within(name: &str, parent: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A class that exceeds the parse budget. The open condition makes the whole file be parsed.
+    fn dense_class() -> String {
+        format!(
+            "class Dense {{ byte[] Bytes = [{}]; }}\n#if A",
+            "1, ".repeat(800_000)
+        )
+    }
+
     #[test]
     fn token_dense_files_are_skipped_instead_of_exhausting_memory() {
-        let elements = (0..800_000)
-            .map(|value| (value % 256).to_string())
-            .collect::<Vec<_>>()
-            .join(", ");
-        let dense = format!("class ImageData {{ public static byte[] Bytes = [{elements}]; }}");
+        let symbols = parse_source(dense_class().as_bytes(), SupportedLanguage::CSharp).unwrap();
+
+        assert!(symbols.is_empty());
+    }
+
+    #[test]
+    fn token_dense_initializers_do_not_hide_csharp_declarations() {
+        let dense = dense_class().replace("#if A", "");
 
         let symbols = parse_source(dense.as_bytes(), SupportedLanguage::CSharp).unwrap();
 
-        assert!(symbols.is_empty());
+        assert_eq!(symbols.len(), 1);
+    }
+
+    #[test]
+    fn csharp_is_parsed_as_a_whole_if_its_skeleton_has_a_syntax_error() {
+        let source = "class A { int P { get; }; void F() { }; }";
+        let skeleton = CSHARP.skeleton(source).unwrap();
+        PARSERS.with_borrow_mut(|parsers| {
+            let parser = parser_for(parsers, CSHARP.grammar(None)).unwrap();
+            let skeleton = parse_tree(parser, skeleton.as_bytes(), None).unwrap();
+            assert!(skeleton.unwrap().root_node().has_error());
+            let whole = parse_tree(parser, source.as_bytes(), None).unwrap();
+            let expected = collect(&whole.unwrap(), source, &CSHARP);
+            let actual = parse_outline(parser, source, &CSHARP, None).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(actual.declarations.len(), 3);
+        });
     }
 
     #[test]
@@ -329,11 +380,7 @@ mod tests {
 
     #[test]
     fn a_skipped_file_does_not_affect_the_next_one() {
-        let dense = format!(
-            "class Dense {{ byte[] Bytes = [{}]; }}",
-            "1, ".repeat(800_000)
-        );
-        let _ = parse_source(dense.as_bytes(), SupportedLanguage::CSharp).unwrap();
+        let _ = parse_source(dense_class().as_bytes(), SupportedLanguage::CSharp).unwrap();
 
         let symbols = parse_source(b"class Next { void Run() {} }", SupportedLanguage::CSharp);
 

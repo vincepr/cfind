@@ -1,3 +1,5 @@
+mod skeleton;
+
 use std::path::Path;
 
 use tree_sitter::{Language, Node};
@@ -36,6 +38,10 @@ impl LanguageAdapter for CSharpAdapter {
             _ => return None,
         };
         Definition::named(node, kind)
+    }
+
+    fn skeleton(&self, source: &str) -> Option<String> {
+        skeleton::skeleton(source)
     }
 
     fn applies_to_following_siblings(&self, node: Node<'_>) -> bool {

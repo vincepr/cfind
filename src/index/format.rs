@@ -29,7 +29,7 @@ use zstd::bulk::Decompressor;
 
 pub(crate) const MAGIC: [u8; 8] = *b"\x89cfindix";
 /// Bump whenever stored data or parser semantics change, so that old indexes are rebuilt.
-pub(crate) const FORMAT_VERSION: u32 = 15;
+pub(crate) const FORMAT_VERSION: u32 = 16;
 pub(crate) const PREAMBLE_LENGTH: usize = 16;
 
 pub(crate) const NAMES_PER_CHUNK: usize = 16 * 1024;
